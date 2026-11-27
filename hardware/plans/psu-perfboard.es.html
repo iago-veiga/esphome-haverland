@@ -1,0 +1,1239 @@
+<title>Fuente HLK-PM01 MARSAN-05</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600&display=swap">
+<style>
+/* Layout: una columna de lectura, como el plano del arnés; dos vistas de la placa (componentes y soldadura) y la lista de pasos. */
+:root {
+  --bg: #f3f5f1;
+  --surface: #ffffff;
+  --fg: #1c2420;
+  --muted: #5a665f;
+  --line: #cfd6cf;
+  --esp: #26323d;
+  --on-esp: #e9eef3;
+  --perf: #e7dfc9;
+  --perf-dot: #b9ad8c;
+  --warn: #a8321f;
+  --lv: #1f5f8f;
+  --font-body: "Barlow", "Segoe UI", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, "SFMono-Regular", Menlo, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #141917; --surface: #1c2320; --fg: #e4ebe6; --muted: #9aa8a0; --line: #34403a;
+    --esp: #2f3e4c; --on-esp: #e9eef3; --perf: #3a3528; --perf-dot: #6d6450;
+    --warn: #ef7a63; --lv: #6db3e6;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #141917; --surface: #1c2320; --fg: #e4ebe6; --muted: #9aa8a0; --line: #34403a;
+  --esp: #2f3e4c; --on-esp: #e9eef3; --perf: #3a3528; --perf-dot: #6d6450;
+  --warn: #ef7a63; --lv: #6db3e6;
+  color-scheme: dark;
+}
+body {
+  background: var(--bg); color: var(--fg);
+  font-family: var(--font-body); font-size: 17px; line-height: 1.55;
+  padding-block: 32px 56px;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+}
+main { max-width: 760px; margin: 0 auto; display: flex; flex-direction: column; gap: 28px; }
+.eyebrow { font-family: var(--font-mono); font-size: 12px; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); margin: 0 0 6px; }
+h1 { font-size: 34px; line-height: 1.12; margin: 0 0 10px; font-weight: 700; text-wrap: balance; }
+h2 { font-size: 22px; line-height: 1.2; margin: 0 0 10px; font-weight: 600; text-wrap: balance; }
+p { margin: 0 0 10px; max-width: 66ch; }
+.lede { color: var(--muted); font-size: 18px; }
+section { display: flex; flex-direction: column; }
+figure { margin: 0; }
+.draw { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 12px; overflow-x: auto; }
+.draw svg { display: block; max-width: none; height: auto; }
+figcaption { color: var(--muted); font-size: 15px; margin-top: 8px; max-width: 70ch; }
+.key { display: flex; flex-wrap: wrap; gap: 6px 18px; font-size: 14px; color: var(--muted); margin-top: 8px; }
+.key span::before { content: ""; display: inline-block; width: 18px; height: 5px; border-radius: 3px; margin-right: 6px; vertical-align: middle; background: var(--sw); }
+.alert { border: 1.5px solid var(--warn); border-radius: 8px; padding: 14px 16px; background: var(--surface); }
+.alert h2 { color: var(--warn); font-size: 18px; margin-bottom: 6px; }
+.alert ul { margin: 0; padding-left: 20px; }
+ol, ul { margin: 0; padding-left: 22px; display: flex; flex-direction: column; gap: 8px; max-width: 68ch; }
+.tbl { overflow-x: auto; }
+table { border-collapse: collapse; width: 100%; font-size: 15.5px; }
+th, td { text-align: left; padding: 7px 10px 7px 0; border-bottom: 1px solid var(--line); vertical-align: top; }
+th { font-family: var(--font-mono); font-size: 12px; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); font-weight: 600; }
+code, .mono { font-family: var(--font-mono); font-size: .9em; }
+</style>
+<main>
+  <header>
+    <p class="eyebrow">Haverland RC8E · placa MARSAN-05 · plan B</p>
+    <h1>Plaquita de la fuente HLK-PM01</h1>
+    <p class="lede">Una placa perforada pequeña que saca 5 V aislados de los 230 V del radiador para el ESP32. Va separada de la placa del ESP para que allí no haya nada de red.</p>
+  </header>
+
+  <div class="alert">
+    <h2>Es la única pieza nueva con 230 V</h2>
+    <ul>
+      <li>Se suelda y se mide continuidad siempre desenchufada. Con red, no se toca.</li>
+      <li>La cara de soldadura lleva 230 V al aire: la placa va dentro de una cajita de plástico cerrada, nunca suelta contra el chasis (que está a tierra).</li>
+      <li>Placa de pads sueltos y de fibra de vidrio. No vale una de tiras (stripboard).</li>
+    </ul>
+  </div>
+
+  <section>
+    <h2>Cara de componentes</h2>
+    <figure>
+      <div class="draw"><svg viewBox="0 0 640 488" width="640" role="img" aria-label="Cara de componentes de la placa de la fuente" font-family="var(--font-mono)">
+<rect x="40" y="36" width="584" height="440" rx="6" fill="var(--perf)" stroke="var(--line)"/>
+<rect x="44.0" y="40" width="264.0" height="288" fill="var(--warn)" opacity="0.10"/>
+<text x="56.0" y="28" text-anchor="middle" font-size="10" fill="var(--muted)">1</text>
+<text x="80.0" y="28" text-anchor="middle" font-size="10" fill="var(--muted)">2</text>
+<text x="128.0" y="28" text-anchor="middle" font-size="10" fill="var(--muted)">4</text>
+<text x="176.0" y="28" text-anchor="middle" font-size="10" fill="var(--muted)">6</text>
+<text x="224.0" y="28" text-anchor="middle" font-size="10" fill="var(--muted)">8</text>
+<text x="272.0" y="28" text-anchor="middle" font-size="10" fill="var(--muted)">10</text>
+<text x="320.0" y="28" text-anchor="middle" font-size="10" fill="var(--muted)">12</text>
+<text x="368.0" y="28" text-anchor="middle" font-size="10" fill="var(--muted)">14</text>
+<text x="416.0" y="28" text-anchor="middle" font-size="10" fill="var(--muted)">16</text>
+<text x="464.0" y="28" text-anchor="middle" font-size="10" fill="var(--muted)">18</text>
+<text x="512.0" y="28" text-anchor="middle" font-size="10" fill="var(--muted)">20</text>
+<text x="560.0" y="28" text-anchor="middle" font-size="10" fill="var(--muted)">22</text>
+<text x="608.0" y="28" text-anchor="middle" font-size="10" fill="var(--muted)">24</text>
+<text x="34" y="55.5" text-anchor="end" font-size="10" fill="var(--muted)">1</text>
+<text x="34" y="79.5" text-anchor="end" font-size="10" fill="var(--muted)">2</text>
+<text x="34" y="103.5" text-anchor="end" font-size="10" fill="var(--muted)">3</text>
+<text x="34" y="127.5" text-anchor="end" font-size="10" fill="var(--muted)">4</text>
+<text x="34" y="151.5" text-anchor="end" font-size="10" fill="var(--muted)">5</text>
+<text x="34" y="175.5" text-anchor="end" font-size="10" fill="var(--muted)">6</text>
+<text x="34" y="199.5" text-anchor="end" font-size="10" fill="var(--muted)">7</text>
+<text x="34" y="223.5" text-anchor="end" font-size="10" fill="var(--muted)">8</text>
+<text x="34" y="247.5" text-anchor="end" font-size="10" fill="var(--muted)">9</text>
+<text x="34" y="271.5" text-anchor="end" font-size="10" fill="var(--muted)">10</text>
+<text x="34" y="295.5" text-anchor="end" font-size="10" fill="var(--muted)">11</text>
+<text x="34" y="319.5" text-anchor="end" font-size="10" fill="var(--muted)">12</text>
+<text x="34" y="343.5" text-anchor="end" font-size="10" fill="var(--muted)">13</text>
+<text x="34" y="367.5" text-anchor="end" font-size="10" fill="var(--muted)">14</text>
+<text x="34" y="391.5" text-anchor="end" font-size="10" fill="var(--muted)">15</text>
+<text x="34" y="415.5" text-anchor="end" font-size="10" fill="var(--muted)">16</text>
+<text x="34" y="439.5" text-anchor="end" font-size="10" fill="var(--muted)">17</text>
+<text x="34" y="463.5" text-anchor="end" font-size="10" fill="var(--muted)">18</text>
+<circle cx="56.0" cy="52.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="56.0" cy="76.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="56.0" cy="100.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="56.0" cy="124.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="56.0" cy="148.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="56.0" cy="172.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="56.0" cy="196.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="56.0" cy="220.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="56.0" cy="244.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="56.0" cy="268.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="56.0" cy="292.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="56.0" cy="316.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="56.0" cy="340.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="56.0" cy="364.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="56.0" cy="388.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="56.0" cy="412.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="56.0" cy="436.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="56.0" cy="460.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="80.0" cy="52.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="80.0" cy="76.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="80.0" cy="100.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="80.0" cy="124.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="80.0" cy="148.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="80.0" cy="172.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="80.0" cy="196.0" r="6.5" fill="var(--surface)" stroke="var(--muted)" stroke-dasharray="2 2"/>
+<path d="M77.0 193.0L83.0 199.0M77.0 199.0L83.0 193.0" stroke="var(--muted)" stroke-width="1.2" fill="none"/>
+<circle cx="80.0" cy="220.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="80.0" cy="244.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="80.0" cy="268.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="80.0" cy="292.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="80.0" cy="316.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="80.0" cy="340.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="80.0" cy="364.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="80.0" cy="388.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="80.0" cy="412.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="80.0" cy="436.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="80.0" cy="460.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="104.0" cy="52.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="104.0" cy="76.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="104.0" cy="100.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="104.0" cy="124.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="104.0" cy="148.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="104.0" cy="172.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="104.0" cy="196.0" r="6.5" fill="var(--surface)" stroke="var(--muted)" stroke-dasharray="2 2"/>
+<path d="M101.0 193.0L107.0 199.0M101.0 199.0L107.0 193.0" stroke="var(--muted)" stroke-width="1.2" fill="none"/>
+<circle cx="104.0" cy="220.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="104.0" cy="244.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="104.0" cy="268.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="104.0" cy="292.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="104.0" cy="316.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="104.0" cy="340.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="104.0" cy="364.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="104.0" cy="388.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="104.0" cy="412.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="104.0" cy="436.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="104.0" cy="460.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="128.0" cy="52.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="128.0" cy="76.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="128.0" cy="100.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="128.0" cy="124.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="128.0" cy="148.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="128.0" cy="172.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="128.0" cy="196.0" r="6.5" fill="var(--surface)" stroke="var(--muted)" stroke-dasharray="2 2"/>
+<path d="M125.0 193.0L131.0 199.0M125.0 199.0L131.0 193.0" stroke="var(--muted)" stroke-width="1.2" fill="none"/>
+<circle cx="128.0" cy="220.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="128.0" cy="244.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="128.0" cy="268.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="128.0" cy="292.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="128.0" cy="316.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="128.0" cy="340.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="128.0" cy="364.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="128.0" cy="388.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="128.0" cy="412.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="128.0" cy="436.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="128.0" cy="460.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="152.0" cy="52.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="152.0" cy="76.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="152.0" cy="100.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="152.0" cy="124.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="152.0" cy="148.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="152.0" cy="172.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="152.0" cy="196.0" r="6.5" fill="var(--surface)" stroke="var(--muted)" stroke-dasharray="2 2"/>
+<path d="M149.0 193.0L155.0 199.0M149.0 199.0L155.0 193.0" stroke="var(--muted)" stroke-width="1.2" fill="none"/>
+<circle cx="152.0" cy="220.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="152.0" cy="244.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="152.0" cy="268.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="152.0" cy="292.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="152.0" cy="316.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="152.0" cy="340.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="152.0" cy="364.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="152.0" cy="388.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="152.0" cy="412.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="152.0" cy="436.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="152.0" cy="460.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="176.0" cy="52.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="176.0" cy="76.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="176.0" cy="100.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="176.0" cy="124.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="176.0" cy="148.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="176.0" cy="172.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="176.0" cy="196.0" r="6.5" fill="var(--surface)" stroke="var(--muted)" stroke-dasharray="2 2"/>
+<path d="M173.0 193.0L179.0 199.0M173.0 199.0L179.0 193.0" stroke="var(--muted)" stroke-width="1.2" fill="none"/>
+<circle cx="176.0" cy="220.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="176.0" cy="244.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="176.0" cy="268.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="176.0" cy="292.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="176.0" cy="316.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="176.0" cy="340.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="176.0" cy="364.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="176.0" cy="388.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="176.0" cy="412.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="176.0" cy="436.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="176.0" cy="460.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="200.0" cy="52.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="200.0" cy="76.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="200.0" cy="100.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="200.0" cy="124.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="200.0" cy="148.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="200.0" cy="172.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="200.0" cy="196.0" r="6.5" fill="var(--surface)" stroke="var(--muted)" stroke-dasharray="2 2"/>
+<path d="M197.0 193.0L203.0 199.0M197.0 199.0L203.0 193.0" stroke="var(--muted)" stroke-width="1.2" fill="none"/>
+<circle cx="200.0" cy="220.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="200.0" cy="244.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="200.0" cy="268.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="200.0" cy="292.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="200.0" cy="316.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="200.0" cy="340.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="200.0" cy="364.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="200.0" cy="388.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="200.0" cy="412.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="200.0" cy="436.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="200.0" cy="460.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="224.0" cy="52.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="224.0" cy="76.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="224.0" cy="100.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="224.0" cy="124.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="224.0" cy="148.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="224.0" cy="172.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="224.0" cy="196.0" r="6.5" fill="var(--surface)" stroke="var(--muted)" stroke-dasharray="2 2"/>
+<path d="M221.0 193.0L227.0 199.0M221.0 199.0L227.0 193.0" stroke="var(--muted)" stroke-width="1.2" fill="none"/>
+<circle cx="224.0" cy="220.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="224.0" cy="244.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="224.0" cy="268.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="224.0" cy="292.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="224.0" cy="316.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="224.0" cy="340.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="224.0" cy="364.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="224.0" cy="388.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="224.0" cy="412.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="224.0" cy="436.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="224.0" cy="460.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="248.0" cy="52.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="248.0" cy="76.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="248.0" cy="100.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="248.0" cy="124.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="248.0" cy="148.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="248.0" cy="172.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="248.0" cy="196.0" r="6.5" fill="var(--surface)" stroke="var(--muted)" stroke-dasharray="2 2"/>
+<path d="M245.0 193.0L251.0 199.0M245.0 199.0L251.0 193.0" stroke="var(--muted)" stroke-width="1.2" fill="none"/>
+<circle cx="248.0" cy="220.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="248.0" cy="244.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="248.0" cy="268.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="248.0" cy="292.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="248.0" cy="316.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="248.0" cy="340.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="248.0" cy="364.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="248.0" cy="388.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="248.0" cy="412.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="248.0" cy="436.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="248.0" cy="460.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="272.0" cy="52.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="272.0" cy="76.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="272.0" cy="100.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="272.0" cy="124.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="272.0" cy="148.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="272.0" cy="172.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="272.0" cy="196.0" r="6.5" fill="var(--surface)" stroke="var(--muted)" stroke-dasharray="2 2"/>
+<path d="M269.0 193.0L275.0 199.0M269.0 199.0L275.0 193.0" stroke="var(--muted)" stroke-width="1.2" fill="none"/>
+<circle cx="272.0" cy="220.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="272.0" cy="244.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="272.0" cy="268.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="272.0" cy="292.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="272.0" cy="316.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="272.0" cy="340.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="272.0" cy="364.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="272.0" cy="388.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="272.0" cy="412.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="272.0" cy="436.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="272.0" cy="460.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="296.0" cy="52.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="296.0" cy="76.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="296.0" cy="100.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="296.0" cy="124.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="296.0" cy="148.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="296.0" cy="172.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="296.0" cy="196.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="296.0" cy="220.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="296.0" cy="244.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="296.0" cy="268.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="296.0" cy="292.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="296.0" cy="316.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="296.0" cy="340.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="296.0" cy="364.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="296.0" cy="388.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="296.0" cy="412.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="296.0" cy="436.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="296.0" cy="460.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="320.0" cy="52.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="320.0" cy="76.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="320.0" cy="100.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="320.0" cy="124.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="320.0" cy="148.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="320.0" cy="172.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="320.0" cy="196.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="320.0" cy="220.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="320.0" cy="244.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="320.0" cy="268.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="320.0" cy="292.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="320.0" cy="316.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="320.0" cy="340.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="320.0" cy="364.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="320.0" cy="388.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="320.0" cy="412.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="320.0" cy="436.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="320.0" cy="460.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="344.0" cy="52.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="344.0" cy="76.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="344.0" cy="100.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="344.0" cy="124.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="344.0" cy="148.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="344.0" cy="172.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="344.0" cy="196.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="344.0" cy="220.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="344.0" cy="244.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="344.0" cy="268.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="344.0" cy="292.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="344.0" cy="316.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="344.0" cy="340.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="344.0" cy="364.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="344.0" cy="388.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="344.0" cy="412.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="344.0" cy="436.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="344.0" cy="460.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="368.0" cy="52.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="368.0" cy="76.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="368.0" cy="100.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="368.0" cy="124.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="368.0" cy="148.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="368.0" cy="172.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="368.0" cy="196.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="368.0" cy="220.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="368.0" cy="244.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="368.0" cy="268.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="368.0" cy="292.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="368.0" cy="316.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="368.0" cy="340.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="368.0" cy="364.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="368.0" cy="388.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="368.0" cy="412.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="368.0" cy="436.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="368.0" cy="460.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="392.0" cy="52.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="392.0" cy="76.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="392.0" cy="100.0" r="6.5" fill="var(--surface)" stroke="var(--muted)" stroke-dasharray="2 2"/>
+<path d="M389.0 97.0L395.0 103.0M389.0 103.0L395.0 97.0" stroke="var(--muted)" stroke-width="1.2" fill="none"/>
+<circle cx="392.0" cy="124.0" r="6.5" fill="var(--surface)" stroke="var(--muted)" stroke-dasharray="2 2"/>
+<path d="M389.0 121.0L395.0 127.0M389.0 127.0L395.0 121.0" stroke="var(--muted)" stroke-width="1.2" fill="none"/>
+<circle cx="392.0" cy="148.0" r="6.5" fill="var(--surface)" stroke="var(--muted)" stroke-dasharray="2 2"/>
+<path d="M389.0 145.0L395.0 151.0M389.0 151.0L395.0 145.0" stroke="var(--muted)" stroke-width="1.2" fill="none"/>
+<circle cx="392.0" cy="172.0" r="6.5" fill="var(--surface)" stroke="var(--muted)" stroke-dasharray="2 2"/>
+<path d="M389.0 169.0L395.0 175.0M389.0 175.0L395.0 169.0" stroke="var(--muted)" stroke-width="1.2" fill="none"/>
+<circle cx="392.0" cy="196.0" r="6.5" fill="var(--surface)" stroke="var(--muted)" stroke-dasharray="2 2"/>
+<path d="M389.0 193.0L395.0 199.0M389.0 199.0L395.0 193.0" stroke="var(--muted)" stroke-width="1.2" fill="none"/>
+<circle cx="392.0" cy="220.0" r="6.5" fill="var(--surface)" stroke="var(--muted)" stroke-dasharray="2 2"/>
+<path d="M389.0 217.0L395.0 223.0M389.0 223.0L395.0 217.0" stroke="var(--muted)" stroke-width="1.2" fill="none"/>
+<circle cx="392.0" cy="244.0" r="6.5" fill="var(--surface)" stroke="var(--muted)" stroke-dasharray="2 2"/>
+<path d="M389.0 241.0L395.0 247.0M389.0 247.0L395.0 241.0" stroke="var(--muted)" stroke-width="1.2" fill="none"/>
+<circle cx="392.0" cy="268.0" r="6.5" fill="var(--surface)" stroke="var(--muted)" stroke-dasharray="2 2"/>
+<path d="M389.0 265.0L395.0 271.0M389.0 271.0L395.0 265.0" stroke="var(--muted)" stroke-width="1.2" fill="none"/>
+<circle cx="392.0" cy="292.0" r="6.5" fill="var(--surface)" stroke="var(--muted)" stroke-dasharray="2 2"/>
+<path d="M389.0 289.0L395.0 295.0M389.0 295.0L395.0 289.0" stroke="var(--muted)" stroke-width="1.2" fill="none"/>
+<circle cx="392.0" cy="316.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="392.0" cy="340.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="392.0" cy="364.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="392.0" cy="388.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="392.0" cy="412.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="392.0" cy="436.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="392.0" cy="460.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="416.0" cy="52.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="416.0" cy="76.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="416.0" cy="100.0" r="6.5" fill="var(--surface)" stroke="var(--muted)" stroke-dasharray="2 2"/>
+<path d="M413.0 97.0L419.0 103.0M413.0 103.0L419.0 97.0" stroke="var(--muted)" stroke-width="1.2" fill="none"/>
+<circle cx="416.0" cy="124.0" r="6.5" fill="var(--surface)" stroke="var(--muted)" stroke-dasharray="2 2"/>
+<path d="M413.0 121.0L419.0 127.0M413.0 127.0L419.0 121.0" stroke="var(--muted)" stroke-width="1.2" fill="none"/>
+<circle cx="416.0" cy="148.0" r="6.5" fill="var(--surface)" stroke="var(--muted)" stroke-dasharray="2 2"/>
+<path d="M413.0 145.0L419.0 151.0M413.0 151.0L419.0 145.0" stroke="var(--muted)" stroke-width="1.2" fill="none"/>
+<circle cx="416.0" cy="172.0" r="6.5" fill="var(--surface)" stroke="var(--muted)" stroke-dasharray="2 2"/>
+<path d="M413.0 169.0L419.0 175.0M413.0 175.0L419.0 169.0" stroke="var(--muted)" stroke-width="1.2" fill="none"/>
+<circle cx="416.0" cy="196.0" r="6.5" fill="var(--surface)" stroke="var(--muted)" stroke-dasharray="2 2"/>
+<path d="M413.0 193.0L419.0 199.0M413.0 199.0L419.0 193.0" stroke="var(--muted)" stroke-width="1.2" fill="none"/>
+<circle cx="416.0" cy="220.0" r="6.5" fill="var(--surface)" stroke="var(--muted)" stroke-dasharray="2 2"/>
+<path d="M413.0 217.0L419.0 223.0M413.0 223.0L419.0 217.0" stroke="var(--muted)" stroke-width="1.2" fill="none"/>
+<circle cx="416.0" cy="244.0" r="6.5" fill="var(--surface)" stroke="var(--muted)" stroke-dasharray="2 2"/>
+<path d="M413.0 241.0L419.0 247.0M413.0 247.0L419.0 241.0" stroke="var(--muted)" stroke-width="1.2" fill="none"/>
+<circle cx="416.0" cy="268.0" r="6.5" fill="var(--surface)" stroke="var(--muted)" stroke-dasharray="2 2"/>
+<path d="M413.0 265.0L419.0 271.0M413.0 271.0L419.0 265.0" stroke="var(--muted)" stroke-width="1.2" fill="none"/>
+<circle cx="416.0" cy="292.0" r="6.5" fill="var(--surface)" stroke="var(--muted)" stroke-dasharray="2 2"/>
+<path d="M413.0 289.0L419.0 295.0M413.0 295.0L419.0 289.0" stroke="var(--muted)" stroke-width="1.2" fill="none"/>
+<circle cx="416.0" cy="316.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="416.0" cy="340.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="416.0" cy="364.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="416.0" cy="388.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="416.0" cy="412.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="416.0" cy="436.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="416.0" cy="460.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="440.0" cy="52.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="440.0" cy="76.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="440.0" cy="100.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="440.0" cy="124.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="440.0" cy="148.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="440.0" cy="172.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="440.0" cy="196.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="440.0" cy="220.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="440.0" cy="244.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="440.0" cy="268.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="440.0" cy="292.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="440.0" cy="316.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="440.0" cy="340.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="440.0" cy="364.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="440.0" cy="388.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="440.0" cy="412.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="440.0" cy="436.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="440.0" cy="460.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="464.0" cy="52.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="464.0" cy="76.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="464.0" cy="100.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="464.0" cy="124.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="464.0" cy="148.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="464.0" cy="172.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="464.0" cy="196.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="464.0" cy="220.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="464.0" cy="244.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="464.0" cy="268.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="464.0" cy="292.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="464.0" cy="316.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="464.0" cy="340.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="464.0" cy="364.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="464.0" cy="388.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="464.0" cy="412.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="464.0" cy="436.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="464.0" cy="460.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="488.0" cy="52.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="488.0" cy="76.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="488.0" cy="100.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="488.0" cy="124.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="488.0" cy="148.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="488.0" cy="172.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="488.0" cy="196.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="488.0" cy="220.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="488.0" cy="244.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="488.0" cy="268.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="488.0" cy="292.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="488.0" cy="316.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="488.0" cy="340.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="488.0" cy="364.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="488.0" cy="388.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="488.0" cy="412.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="488.0" cy="436.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="488.0" cy="460.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="512.0" cy="52.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="512.0" cy="76.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="512.0" cy="100.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="512.0" cy="124.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="512.0" cy="148.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="512.0" cy="172.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="512.0" cy="196.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="512.0" cy="220.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="512.0" cy="244.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="512.0" cy="268.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="512.0" cy="292.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="512.0" cy="316.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="512.0" cy="340.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="512.0" cy="364.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="512.0" cy="388.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="512.0" cy="412.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="512.0" cy="436.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="512.0" cy="460.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="536.0" cy="52.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="536.0" cy="76.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="536.0" cy="100.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="536.0" cy="124.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="536.0" cy="148.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="536.0" cy="172.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="536.0" cy="196.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="536.0" cy="220.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="536.0" cy="244.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="536.0" cy="268.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="536.0" cy="292.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="536.0" cy="316.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="536.0" cy="340.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="536.0" cy="364.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="536.0" cy="388.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="536.0" cy="412.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="536.0" cy="436.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="536.0" cy="460.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="560.0" cy="52.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="560.0" cy="76.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="560.0" cy="100.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="560.0" cy="124.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="560.0" cy="148.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="560.0" cy="172.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="560.0" cy="196.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="560.0" cy="220.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="560.0" cy="244.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="560.0" cy="268.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="560.0" cy="292.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="560.0" cy="316.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="560.0" cy="340.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="560.0" cy="364.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="560.0" cy="388.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="560.0" cy="412.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="560.0" cy="436.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="560.0" cy="460.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="584.0" cy="52.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="584.0" cy="76.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="584.0" cy="100.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="584.0" cy="124.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="584.0" cy="148.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="584.0" cy="172.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="584.0" cy="196.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="584.0" cy="220.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="584.0" cy="244.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="584.0" cy="268.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="584.0" cy="292.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="584.0" cy="316.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="584.0" cy="340.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="584.0" cy="364.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="584.0" cy="388.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="584.0" cy="412.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="584.0" cy="436.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="584.0" cy="460.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="608.0" cy="52.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="608.0" cy="76.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="608.0" cy="100.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="608.0" cy="124.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="608.0" cy="148.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="608.0" cy="172.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="608.0" cy="196.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="608.0" cy="220.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="608.0" cy="244.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="608.0" cy="268.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="608.0" cy="292.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="608.0" cy="316.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="608.0" cy="340.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="608.0" cy="364.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="608.0" cy="388.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="608.0" cy="412.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="608.0" cy="436.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="608.0" cy="460.0" r="3" fill="var(--perf-dot)"/>
+<path d="M80.0 172.0 L104.0 172.0" fill="none" stroke="var(--warn)" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M200.0 172.0 L272.0 172.0" fill="none" stroke="var(--warn)" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M80.0 220.0 L272.0 220.0" fill="none" stroke="var(--warn)" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M536.0 124.0 L584.0 124.0 L584.0 436.0" fill="none" stroke="var(--lv)" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M536.0 124.0 L560.0 124.0" fill="none" stroke="var(--lv)" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M536.0 268.0 L560.0 268.0" fill="none" stroke="var(--lv)" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M536.0 268.0 L536.0 436.0" fill="none" stroke="var(--lv)" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+<circle cx="80.0" cy="172.0" r="6" fill="var(--warn)"/><circle cx="80.0" cy="172.0" r="2" fill="var(--surface)"/>
+<circle cx="104.0" cy="172.0" r="6" fill="var(--warn)"/><circle cx="104.0" cy="172.0" r="2" fill="var(--surface)"/>
+<circle cx="200.0" cy="172.0" r="6" fill="var(--warn)"/><circle cx="200.0" cy="172.0" r="2" fill="var(--surface)"/>
+<circle cx="224.0" cy="172.0" r="6" fill="var(--warn)"/><circle cx="224.0" cy="172.0" r="2" fill="var(--surface)"/>
+<circle cx="272.0" cy="172.0" r="6" fill="var(--warn)"/><circle cx="272.0" cy="172.0" r="2" fill="var(--surface)"/>
+<circle cx="80.0" cy="220.0" r="6" fill="var(--warn)"/><circle cx="80.0" cy="220.0" r="2" fill="var(--surface)"/>
+<circle cx="224.0" cy="220.0" r="6" fill="var(--warn)"/><circle cx="224.0" cy="220.0" r="2" fill="var(--surface)"/>
+<circle cx="272.0" cy="220.0" r="6" fill="var(--warn)"/><circle cx="272.0" cy="220.0" r="2" fill="var(--surface)"/>
+<circle cx="536.0" cy="124.0" r="6" fill="var(--lv)"/><circle cx="536.0" cy="124.0" r="2" fill="var(--surface)"/>
+<circle cx="560.0" cy="124.0" r="6" fill="var(--lv)"/><circle cx="560.0" cy="124.0" r="2" fill="var(--surface)"/>
+<circle cx="536.0" cy="268.0" r="6" fill="var(--lv)"/><circle cx="536.0" cy="268.0" r="2" fill="var(--surface)"/>
+<circle cx="560.0" cy="268.0" r="6" fill="var(--lv)"/><circle cx="560.0" cy="268.0" r="2" fill="var(--surface)"/>
+<circle cx="536.0" cy="340.0" r="6" fill="var(--lv)"/><circle cx="536.0" cy="340.0" r="2" fill="var(--surface)"/>
+<circle cx="584.0" cy="340.0" r="6" fill="var(--lv)"/><circle cx="584.0" cy="340.0" r="2" fill="var(--surface)"/>
+<circle cx="536.0" cy="436.0" r="6" fill="var(--lv)"/><circle cx="536.0" cy="436.0" r="2" fill="var(--surface)"/>
+<circle cx="584.0" cy="436.0" r="6" fill="var(--lv)"/><circle cx="584.0" cy="436.0" r="2" fill="var(--surface)"/>
+<circle cx="546.8" cy="124.0" r="3.2" fill="var(--fg)"/>
+<circle cx="546.8" cy="268.0" r="3.2" fill="var(--fg)"/>
+<rect x="248.71999999999997" y="101.19999999999999" width="321.36000000000007" height="188.88" rx="4" fill="var(--esp)" opacity="0.82"/>
+<text x="409.4" y="191.64" text-anchor="middle" font-size="15" font-weight="600" fill="var(--on-esp)">HLK-PM01</text>
+<text x="409.4" y="209.64" text-anchor="middle" font-size="10" fill="var(--on-esp)">34 × 20 × 15 mm</text>
+<circle cx="272.0" cy="172.0" r="3.2" fill="var(--on-esp)"/>
+<text x="282.0" y="176.0" text-anchor="start" font-size="10" fill="var(--on-esp)">AC</text>
+<circle cx="272.0" cy="220.0" r="3.2" fill="var(--on-esp)"/>
+<text x="282.0" y="224.0" text-anchor="start" font-size="10" fill="var(--on-esp)">AC</text>
+<circle cx="546.8" cy="124.0" r="3.2" fill="var(--on-esp)"/>
+<text x="536.8" y="128.0" text-anchor="end" font-size="10" fill="var(--on-esp)">−Vo</text>
+<circle cx="546.8" cy="268.0" r="3.2" fill="var(--on-esp)"/>
+<text x="536.8" y="272.0" text-anchor="end" font-size="10" fill="var(--on-esp)">+Vo</text>
+<rect x="47.0" y="158.0" width="54" height="76" rx="3" fill="var(--surface)" stroke="var(--fg)" stroke-width="1.5" opacity="0.92"/>
+<circle cx="80.0" cy="172.0" r="6.5" fill="none" stroke="var(--fg)" stroke-width="1.5"/><path d="M76.0 172.0h8" stroke="var(--fg)" stroke-width="1.5"/>
+<text x="56.0" y="176.0" text-anchor="middle" font-size="11" font-weight="600" fill="var(--warn)">L</text>
+<circle cx="80.0" cy="220.0" r="6.5" fill="none" stroke="var(--fg)" stroke-width="1.5"/><path d="M76.0 220.0h8" stroke="var(--fg)" stroke-width="1.5"/>
+<text x="56.0" y="224.0" text-anchor="middle" font-size="11" font-weight="600" fill="var(--warn)">N</text>
+<text x="80.0" y="137.2" text-anchor="middle" font-size="10" font-weight="600" fill="var(--warn)">J1 · 230 V</text>
+<path d="M104.0 172.0H200.0" stroke="var(--fg)" stroke-width="1.5"/>
+<rect x="118.4" y="165.0" width="67.19999999999999" height="14" rx="6" fill="var(--surface)" stroke="var(--fg)" stroke-width="1.5"/>
+<text x="152.0" y="176.0" text-anchor="middle" font-size="10" font-weight="600" fill="var(--fg)">F1</text>
+<text x="152.0" y="150.0" text-anchor="middle" font-size="10" font-weight="400" fill="var(--fg)">T 500 mA</text>
+<ellipse cx="224.0" cy="196.0" rx="8" ry="42.0" fill="var(--surface)" stroke="var(--fg)" stroke-width="1.5" opacity="0.92"/>
+<text x="224.0" y="199.0" text-anchor="middle" font-size="9" font-weight="600" fill="var(--fg)" transform="rotate(-90 224.0 196.0)">RV1</text>
+<circle cx="560.0" cy="340.0" r="29.759999999999998" fill="var(--surface)" stroke="var(--fg)" stroke-width="1.5" opacity="0.92"/>
+<text x="560.0" y="344.0" text-anchor="middle" font-size="10" font-weight="600" fill="var(--fg)">C1</text>
+<text x="536.0" y="344.0" text-anchor="middle" font-size="12" font-weight="600" fill="var(--lv)">+</text>
+<rect x="510.0" y="422.0" width="100" height="28" rx="3" fill="var(--surface)" stroke="var(--fg)" stroke-width="1.5" opacity="0.92"/>
+<circle cx="536.0" cy="436.0" r="6.5" fill="none" stroke="var(--fg)" stroke-width="1.5"/><path d="M532.0 436.0h8" stroke="var(--fg)" stroke-width="1.5"/>
+<circle cx="584.0" cy="436.0" r="6.5" fill="none" stroke="var(--fg)" stroke-width="1.5"/><path d="M580.0 436.0h8" stroke="var(--fg)" stroke-width="1.5"/>
+<text x="525.2" y="404.79999999999995" text-anchor="end" font-size="10" font-weight="600" fill="var(--lv)">+5 V</text>
+<text x="594.8" y="404.79999999999995" text-anchor="start" font-size="10" font-weight="600" fill="var(--lv)">GND</text>
+<text x="478.40000000000003" y="440.0" text-anchor="end" font-size="10" font-weight="600" fill="var(--fg)">J2</text>
+<text x="176.0" y="299.20000000000005" text-anchor="middle" font-size="10" font-weight="600" fill="var(--warn)">ZONA DE RED</text>
+<text x="404.0" y="328.0" text-anchor="middle" font-size="10" font-weight="400" fill="var(--muted)">pads quitados</text>
+</svg></div>
+      <div class="key"><span style="--sw:var(--warn)">230 V, pista por debajo</span><span style="--sw:var(--lv)">5 V y masa, pista por debajo</span><span style="--sw:var(--muted)">× pad que se quita</span></div>
+      <figcaption>Placa de 5 × 7 cm (24 × 18 agujeros), vista desde arriba, columnas arriba y filas a la izquierda. La red entra por la izquierda y los 5 V salen por abajo a la derecha; el módulo hace de frontera. De la fila 12 hacia abajo, a la izquierda, queda libre: se puede cortar la placa por la columna 12 hasta la fila 12 o dejarla entera para los separadores.</figcaption>
+    </figure>
+  </section>
+
+  <section>
+    <h2>Cara de soldadura</h2>
+    <figure>
+      <div class="draw"><svg viewBox="0 0 640 488" width="640" role="img" aria-label="Cara de soldadura de la placa de la fuente" font-family="var(--font-mono)">
+<rect x="40" y="36" width="584" height="440" rx="6" fill="var(--perf)" stroke="var(--line)"/>
+<rect x="380.0" y="40" width="216.0" height="288" fill="var(--warn)" opacity="0.10"/>
+<text x="608.0" y="28" text-anchor="middle" font-size="10" fill="var(--muted)">1</text>
+<text x="584.0" y="28" text-anchor="middle" font-size="10" fill="var(--muted)">2</text>
+<text x="536.0" y="28" text-anchor="middle" font-size="10" fill="var(--muted)">4</text>
+<text x="488.0" y="28" text-anchor="middle" font-size="10" fill="var(--muted)">6</text>
+<text x="440.0" y="28" text-anchor="middle" font-size="10" fill="var(--muted)">8</text>
+<text x="392.0" y="28" text-anchor="middle" font-size="10" fill="var(--muted)">10</text>
+<text x="344.0" y="28" text-anchor="middle" font-size="10" fill="var(--muted)">12</text>
+<text x="296.0" y="28" text-anchor="middle" font-size="10" fill="var(--muted)">14</text>
+<text x="248.0" y="28" text-anchor="middle" font-size="10" fill="var(--muted)">16</text>
+<text x="200.0" y="28" text-anchor="middle" font-size="10" fill="var(--muted)">18</text>
+<text x="152.0" y="28" text-anchor="middle" font-size="10" fill="var(--muted)">20</text>
+<text x="104.0" y="28" text-anchor="middle" font-size="10" fill="var(--muted)">22</text>
+<text x="56.0" y="28" text-anchor="middle" font-size="10" fill="var(--muted)">24</text>
+<text x="34" y="55.5" text-anchor="end" font-size="10" fill="var(--muted)">1</text>
+<text x="34" y="79.5" text-anchor="end" font-size="10" fill="var(--muted)">2</text>
+<text x="34" y="103.5" text-anchor="end" font-size="10" fill="var(--muted)">3</text>
+<text x="34" y="127.5" text-anchor="end" font-size="10" fill="var(--muted)">4</text>
+<text x="34" y="151.5" text-anchor="end" font-size="10" fill="var(--muted)">5</text>
+<text x="34" y="175.5" text-anchor="end" font-size="10" fill="var(--muted)">6</text>
+<text x="34" y="199.5" text-anchor="end" font-size="10" fill="var(--muted)">7</text>
+<text x="34" y="223.5" text-anchor="end" font-size="10" fill="var(--muted)">8</text>
+<text x="34" y="247.5" text-anchor="end" font-size="10" fill="var(--muted)">9</text>
+<text x="34" y="271.5" text-anchor="end" font-size="10" fill="var(--muted)">10</text>
+<text x="34" y="295.5" text-anchor="end" font-size="10" fill="var(--muted)">11</text>
+<text x="34" y="319.5" text-anchor="end" font-size="10" fill="var(--muted)">12</text>
+<text x="34" y="343.5" text-anchor="end" font-size="10" fill="var(--muted)">13</text>
+<text x="34" y="367.5" text-anchor="end" font-size="10" fill="var(--muted)">14</text>
+<text x="34" y="391.5" text-anchor="end" font-size="10" fill="var(--muted)">15</text>
+<text x="34" y="415.5" text-anchor="end" font-size="10" fill="var(--muted)">16</text>
+<text x="34" y="439.5" text-anchor="end" font-size="10" fill="var(--muted)">17</text>
+<text x="34" y="463.5" text-anchor="end" font-size="10" fill="var(--muted)">18</text>
+<circle cx="608.0" cy="52.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="608.0" cy="76.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="608.0" cy="100.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="608.0" cy="124.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="608.0" cy="148.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="608.0" cy="172.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="608.0" cy="196.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="608.0" cy="220.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="608.0" cy="244.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="608.0" cy="268.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="608.0" cy="292.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="608.0" cy="316.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="608.0" cy="340.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="608.0" cy="364.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="608.0" cy="388.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="608.0" cy="412.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="608.0" cy="436.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="608.0" cy="460.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="584.0" cy="52.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="584.0" cy="76.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="584.0" cy="100.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="584.0" cy="124.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="584.0" cy="148.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="584.0" cy="172.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="584.0" cy="196.0" r="6.5" fill="var(--surface)" stroke="var(--muted)" stroke-dasharray="2 2"/>
+<path d="M581.0 193.0L587.0 199.0M581.0 199.0L587.0 193.0" stroke="var(--muted)" stroke-width="1.2" fill="none"/>
+<circle cx="584.0" cy="220.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="584.0" cy="244.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="584.0" cy="268.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="584.0" cy="292.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="584.0" cy="316.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="584.0" cy="340.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="584.0" cy="364.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="584.0" cy="388.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="584.0" cy="412.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="584.0" cy="436.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="584.0" cy="460.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="560.0" cy="52.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="560.0" cy="76.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="560.0" cy="100.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="560.0" cy="124.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="560.0" cy="148.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="560.0" cy="172.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="560.0" cy="196.0" r="6.5" fill="var(--surface)" stroke="var(--muted)" stroke-dasharray="2 2"/>
+<path d="M557.0 193.0L563.0 199.0M557.0 199.0L563.0 193.0" stroke="var(--muted)" stroke-width="1.2" fill="none"/>
+<circle cx="560.0" cy="220.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="560.0" cy="244.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="560.0" cy="268.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="560.0" cy="292.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="560.0" cy="316.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="560.0" cy="340.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="560.0" cy="364.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="560.0" cy="388.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="560.0" cy="412.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="560.0" cy="436.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="560.0" cy="460.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="536.0" cy="52.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="536.0" cy="76.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="536.0" cy="100.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="536.0" cy="124.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="536.0" cy="148.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="536.0" cy="172.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="536.0" cy="196.0" r="6.5" fill="var(--surface)" stroke="var(--muted)" stroke-dasharray="2 2"/>
+<path d="M533.0 193.0L539.0 199.0M533.0 199.0L539.0 193.0" stroke="var(--muted)" stroke-width="1.2" fill="none"/>
+<circle cx="536.0" cy="220.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="536.0" cy="244.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="536.0" cy="268.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="536.0" cy="292.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="536.0" cy="316.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="536.0" cy="340.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="536.0" cy="364.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="536.0" cy="388.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="536.0" cy="412.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="536.0" cy="436.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="536.0" cy="460.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="512.0" cy="52.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="512.0" cy="76.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="512.0" cy="100.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="512.0" cy="124.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="512.0" cy="148.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="512.0" cy="172.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="512.0" cy="196.0" r="6.5" fill="var(--surface)" stroke="var(--muted)" stroke-dasharray="2 2"/>
+<path d="M509.0 193.0L515.0 199.0M509.0 199.0L515.0 193.0" stroke="var(--muted)" stroke-width="1.2" fill="none"/>
+<circle cx="512.0" cy="220.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="512.0" cy="244.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="512.0" cy="268.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="512.0" cy="292.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="512.0" cy="316.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="512.0" cy="340.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="512.0" cy="364.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="512.0" cy="388.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="512.0" cy="412.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="512.0" cy="436.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="512.0" cy="460.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="488.0" cy="52.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="488.0" cy="76.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="488.0" cy="100.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="488.0" cy="124.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="488.0" cy="148.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="488.0" cy="172.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="488.0" cy="196.0" r="6.5" fill="var(--surface)" stroke="var(--muted)" stroke-dasharray="2 2"/>
+<path d="M485.0 193.0L491.0 199.0M485.0 199.0L491.0 193.0" stroke="var(--muted)" stroke-width="1.2" fill="none"/>
+<circle cx="488.0" cy="220.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="488.0" cy="244.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="488.0" cy="268.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="488.0" cy="292.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="488.0" cy="316.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="488.0" cy="340.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="488.0" cy="364.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="488.0" cy="388.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="488.0" cy="412.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="488.0" cy="436.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="488.0" cy="460.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="464.0" cy="52.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="464.0" cy="76.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="464.0" cy="100.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="464.0" cy="124.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="464.0" cy="148.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="464.0" cy="172.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="464.0" cy="196.0" r="6.5" fill="var(--surface)" stroke="var(--muted)" stroke-dasharray="2 2"/>
+<path d="M461.0 193.0L467.0 199.0M461.0 199.0L467.0 193.0" stroke="var(--muted)" stroke-width="1.2" fill="none"/>
+<circle cx="464.0" cy="220.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="464.0" cy="244.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="464.0" cy="268.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="464.0" cy="292.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="464.0" cy="316.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="464.0" cy="340.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="464.0" cy="364.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="464.0" cy="388.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="464.0" cy="412.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="464.0" cy="436.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="464.0" cy="460.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="440.0" cy="52.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="440.0" cy="76.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="440.0" cy="100.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="440.0" cy="124.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="440.0" cy="148.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="440.0" cy="172.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="440.0" cy="196.0" r="6.5" fill="var(--surface)" stroke="var(--muted)" stroke-dasharray="2 2"/>
+<path d="M437.0 193.0L443.0 199.0M437.0 199.0L443.0 193.0" stroke="var(--muted)" stroke-width="1.2" fill="none"/>
+<circle cx="440.0" cy="220.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="440.0" cy="244.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="440.0" cy="268.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="440.0" cy="292.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="440.0" cy="316.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="440.0" cy="340.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="440.0" cy="364.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="440.0" cy="388.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="440.0" cy="412.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="440.0" cy="436.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="440.0" cy="460.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="416.0" cy="52.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="416.0" cy="76.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="416.0" cy="100.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="416.0" cy="124.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="416.0" cy="148.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="416.0" cy="172.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="416.0" cy="196.0" r="6.5" fill="var(--surface)" stroke="var(--muted)" stroke-dasharray="2 2"/>
+<path d="M413.0 193.0L419.0 199.0M413.0 199.0L419.0 193.0" stroke="var(--muted)" stroke-width="1.2" fill="none"/>
+<circle cx="416.0" cy="220.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="416.0" cy="244.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="416.0" cy="268.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="416.0" cy="292.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="416.0" cy="316.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="416.0" cy="340.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="416.0" cy="364.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="416.0" cy="388.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="416.0" cy="412.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="416.0" cy="436.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="416.0" cy="460.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="392.0" cy="52.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="392.0" cy="76.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="392.0" cy="100.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="392.0" cy="124.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="392.0" cy="148.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="392.0" cy="172.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="392.0" cy="196.0" r="6.5" fill="var(--surface)" stroke="var(--muted)" stroke-dasharray="2 2"/>
+<path d="M389.0 193.0L395.0 199.0M389.0 199.0L395.0 193.0" stroke="var(--muted)" stroke-width="1.2" fill="none"/>
+<circle cx="392.0" cy="220.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="392.0" cy="244.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="392.0" cy="268.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="392.0" cy="292.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="392.0" cy="316.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="392.0" cy="340.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="392.0" cy="364.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="392.0" cy="388.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="392.0" cy="412.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="392.0" cy="436.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="392.0" cy="460.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="368.0" cy="52.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="368.0" cy="76.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="368.0" cy="100.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="368.0" cy="124.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="368.0" cy="148.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="368.0" cy="172.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="368.0" cy="196.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="368.0" cy="220.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="368.0" cy="244.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="368.0" cy="268.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="368.0" cy="292.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="368.0" cy="316.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="368.0" cy="340.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="368.0" cy="364.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="368.0" cy="388.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="368.0" cy="412.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="368.0" cy="436.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="368.0" cy="460.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="344.0" cy="52.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="344.0" cy="76.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="344.0" cy="100.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="344.0" cy="124.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="344.0" cy="148.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="344.0" cy="172.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="344.0" cy="196.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="344.0" cy="220.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="344.0" cy="244.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="344.0" cy="268.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="344.0" cy="292.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="344.0" cy="316.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="344.0" cy="340.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="344.0" cy="364.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="344.0" cy="388.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="344.0" cy="412.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="344.0" cy="436.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="344.0" cy="460.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="320.0" cy="52.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="320.0" cy="76.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="320.0" cy="100.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="320.0" cy="124.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="320.0" cy="148.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="320.0" cy="172.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="320.0" cy="196.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="320.0" cy="220.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="320.0" cy="244.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="320.0" cy="268.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="320.0" cy="292.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="320.0" cy="316.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="320.0" cy="340.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="320.0" cy="364.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="320.0" cy="388.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="320.0" cy="412.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="320.0" cy="436.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="320.0" cy="460.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="296.0" cy="52.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="296.0" cy="76.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="296.0" cy="100.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="296.0" cy="124.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="296.0" cy="148.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="296.0" cy="172.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="296.0" cy="196.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="296.0" cy="220.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="296.0" cy="244.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="296.0" cy="268.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="296.0" cy="292.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="296.0" cy="316.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="296.0" cy="340.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="296.0" cy="364.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="296.0" cy="388.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="296.0" cy="412.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="296.0" cy="436.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="296.0" cy="460.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="272.0" cy="52.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="272.0" cy="76.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="272.0" cy="100.0" r="6.5" fill="var(--surface)" stroke="var(--muted)" stroke-dasharray="2 2"/>
+<path d="M269.0 97.0L275.0 103.0M269.0 103.0L275.0 97.0" stroke="var(--muted)" stroke-width="1.2" fill="none"/>
+<circle cx="272.0" cy="124.0" r="6.5" fill="var(--surface)" stroke="var(--muted)" stroke-dasharray="2 2"/>
+<path d="M269.0 121.0L275.0 127.0M269.0 127.0L275.0 121.0" stroke="var(--muted)" stroke-width="1.2" fill="none"/>
+<circle cx="272.0" cy="148.0" r="6.5" fill="var(--surface)" stroke="var(--muted)" stroke-dasharray="2 2"/>
+<path d="M269.0 145.0L275.0 151.0M269.0 151.0L275.0 145.0" stroke="var(--muted)" stroke-width="1.2" fill="none"/>
+<circle cx="272.0" cy="172.0" r="6.5" fill="var(--surface)" stroke="var(--muted)" stroke-dasharray="2 2"/>
+<path d="M269.0 169.0L275.0 175.0M269.0 175.0L275.0 169.0" stroke="var(--muted)" stroke-width="1.2" fill="none"/>
+<circle cx="272.0" cy="196.0" r="6.5" fill="var(--surface)" stroke="var(--muted)" stroke-dasharray="2 2"/>
+<path d="M269.0 193.0L275.0 199.0M269.0 199.0L275.0 193.0" stroke="var(--muted)" stroke-width="1.2" fill="none"/>
+<circle cx="272.0" cy="220.0" r="6.5" fill="var(--surface)" stroke="var(--muted)" stroke-dasharray="2 2"/>
+<path d="M269.0 217.0L275.0 223.0M269.0 223.0L275.0 217.0" stroke="var(--muted)" stroke-width="1.2" fill="none"/>
+<circle cx="272.0" cy="244.0" r="6.5" fill="var(--surface)" stroke="var(--muted)" stroke-dasharray="2 2"/>
+<path d="M269.0 241.0L275.0 247.0M269.0 247.0L275.0 241.0" stroke="var(--muted)" stroke-width="1.2" fill="none"/>
+<circle cx="272.0" cy="268.0" r="6.5" fill="var(--surface)" stroke="var(--muted)" stroke-dasharray="2 2"/>
+<path d="M269.0 265.0L275.0 271.0M269.0 271.0L275.0 265.0" stroke="var(--muted)" stroke-width="1.2" fill="none"/>
+<circle cx="272.0" cy="292.0" r="6.5" fill="var(--surface)" stroke="var(--muted)" stroke-dasharray="2 2"/>
+<path d="M269.0 289.0L275.0 295.0M269.0 295.0L275.0 289.0" stroke="var(--muted)" stroke-width="1.2" fill="none"/>
+<circle cx="272.0" cy="316.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="272.0" cy="340.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="272.0" cy="364.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="272.0" cy="388.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="272.0" cy="412.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="272.0" cy="436.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="272.0" cy="460.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="248.0" cy="52.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="248.0" cy="76.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="248.0" cy="100.0" r="6.5" fill="var(--surface)" stroke="var(--muted)" stroke-dasharray="2 2"/>
+<path d="M245.0 97.0L251.0 103.0M245.0 103.0L251.0 97.0" stroke="var(--muted)" stroke-width="1.2" fill="none"/>
+<circle cx="248.0" cy="124.0" r="6.5" fill="var(--surface)" stroke="var(--muted)" stroke-dasharray="2 2"/>
+<path d="M245.0 121.0L251.0 127.0M245.0 127.0L251.0 121.0" stroke="var(--muted)" stroke-width="1.2" fill="none"/>
+<circle cx="248.0" cy="148.0" r="6.5" fill="var(--surface)" stroke="var(--muted)" stroke-dasharray="2 2"/>
+<path d="M245.0 145.0L251.0 151.0M245.0 151.0L251.0 145.0" stroke="var(--muted)" stroke-width="1.2" fill="none"/>
+<circle cx="248.0" cy="172.0" r="6.5" fill="var(--surface)" stroke="var(--muted)" stroke-dasharray="2 2"/>
+<path d="M245.0 169.0L251.0 175.0M245.0 175.0L251.0 169.0" stroke="var(--muted)" stroke-width="1.2" fill="none"/>
+<circle cx="248.0" cy="196.0" r="6.5" fill="var(--surface)" stroke="var(--muted)" stroke-dasharray="2 2"/>
+<path d="M245.0 193.0L251.0 199.0M245.0 199.0L251.0 193.0" stroke="var(--muted)" stroke-width="1.2" fill="none"/>
+<circle cx="248.0" cy="220.0" r="6.5" fill="var(--surface)" stroke="var(--muted)" stroke-dasharray="2 2"/>
+<path d="M245.0 217.0L251.0 223.0M245.0 223.0L251.0 217.0" stroke="var(--muted)" stroke-width="1.2" fill="none"/>
+<circle cx="248.0" cy="244.0" r="6.5" fill="var(--surface)" stroke="var(--muted)" stroke-dasharray="2 2"/>
+<path d="M245.0 241.0L251.0 247.0M245.0 247.0L251.0 241.0" stroke="var(--muted)" stroke-width="1.2" fill="none"/>
+<circle cx="248.0" cy="268.0" r="6.5" fill="var(--surface)" stroke="var(--muted)" stroke-dasharray="2 2"/>
+<path d="M245.0 265.0L251.0 271.0M245.0 271.0L251.0 265.0" stroke="var(--muted)" stroke-width="1.2" fill="none"/>
+<circle cx="248.0" cy="292.0" r="6.5" fill="var(--surface)" stroke="var(--muted)" stroke-dasharray="2 2"/>
+<path d="M245.0 289.0L251.0 295.0M245.0 295.0L251.0 289.0" stroke="var(--muted)" stroke-width="1.2" fill="none"/>
+<circle cx="248.0" cy="316.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="248.0" cy="340.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="248.0" cy="364.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="248.0" cy="388.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="248.0" cy="412.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="248.0" cy="436.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="248.0" cy="460.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="224.0" cy="52.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="224.0" cy="76.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="224.0" cy="100.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="224.0" cy="124.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="224.0" cy="148.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="224.0" cy="172.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="224.0" cy="196.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="224.0" cy="220.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="224.0" cy="244.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="224.0" cy="268.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="224.0" cy="292.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="224.0" cy="316.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="224.0" cy="340.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="224.0" cy="364.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="224.0" cy="388.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="224.0" cy="412.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="224.0" cy="436.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="224.0" cy="460.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="200.0" cy="52.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="200.0" cy="76.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="200.0" cy="100.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="200.0" cy="124.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="200.0" cy="148.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="200.0" cy="172.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="200.0" cy="196.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="200.0" cy="220.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="200.0" cy="244.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="200.0" cy="268.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="200.0" cy="292.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="200.0" cy="316.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="200.0" cy="340.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="200.0" cy="364.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="200.0" cy="388.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="200.0" cy="412.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="200.0" cy="436.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="200.0" cy="460.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="176.0" cy="52.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="176.0" cy="76.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="176.0" cy="100.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="176.0" cy="124.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="176.0" cy="148.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="176.0" cy="172.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="176.0" cy="196.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="176.0" cy="220.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="176.0" cy="244.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="176.0" cy="268.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="176.0" cy="292.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="176.0" cy="316.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="176.0" cy="340.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="176.0" cy="364.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="176.0" cy="388.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="176.0" cy="412.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="176.0" cy="436.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="176.0" cy="460.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="152.0" cy="52.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="152.0" cy="76.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="152.0" cy="100.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="152.0" cy="124.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="152.0" cy="148.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="152.0" cy="172.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="152.0" cy="196.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="152.0" cy="220.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="152.0" cy="244.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="152.0" cy="268.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="152.0" cy="292.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="152.0" cy="316.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="152.0" cy="340.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="152.0" cy="364.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="152.0" cy="388.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="152.0" cy="412.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="152.0" cy="436.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="152.0" cy="460.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="128.0" cy="52.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="128.0" cy="76.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="128.0" cy="100.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="128.0" cy="124.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="128.0" cy="148.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="128.0" cy="172.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="128.0" cy="196.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="128.0" cy="220.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="128.0" cy="244.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="128.0" cy="268.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="128.0" cy="292.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="128.0" cy="316.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="128.0" cy="340.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="128.0" cy="364.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="128.0" cy="388.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="128.0" cy="412.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="128.0" cy="436.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="128.0" cy="460.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="104.0" cy="52.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="104.0" cy="76.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="104.0" cy="100.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="104.0" cy="124.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="104.0" cy="148.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="104.0" cy="172.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="104.0" cy="196.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="104.0" cy="220.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="104.0" cy="244.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="104.0" cy="268.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="104.0" cy="292.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="104.0" cy="316.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="104.0" cy="340.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="104.0" cy="364.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="104.0" cy="388.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="104.0" cy="412.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="104.0" cy="436.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="104.0" cy="460.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="80.0" cy="52.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="80.0" cy="76.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="80.0" cy="100.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="80.0" cy="124.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="80.0" cy="148.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="80.0" cy="172.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="80.0" cy="196.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="80.0" cy="220.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="80.0" cy="244.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="80.0" cy="268.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="80.0" cy="292.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="80.0" cy="316.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="80.0" cy="340.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="80.0" cy="364.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="80.0" cy="388.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="80.0" cy="412.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="80.0" cy="436.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="80.0" cy="460.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="56.0" cy="52.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="56.0" cy="76.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="56.0" cy="100.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="56.0" cy="124.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="56.0" cy="148.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="56.0" cy="172.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="56.0" cy="196.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="56.0" cy="220.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="56.0" cy="244.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="56.0" cy="268.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="56.0" cy="292.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="56.0" cy="316.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="56.0" cy="340.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="56.0" cy="364.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="56.0" cy="388.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="56.0" cy="412.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="56.0" cy="436.0" r="3" fill="var(--perf-dot)"/>
+<circle cx="56.0" cy="460.0" r="3" fill="var(--perf-dot)"/>
+<path d="M584.0 172.0 L560.0 172.0" fill="none" stroke="var(--warn)" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M464.0 172.0 L392.0 172.0" fill="none" stroke="var(--warn)" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M584.0 220.0 L392.0 220.0" fill="none" stroke="var(--warn)" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M128.0 124.0 L80.0 124.0 L80.0 436.0" fill="none" stroke="var(--lv)" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M128.0 124.0 L104.0 124.0" fill="none" stroke="var(--lv)" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M128.0 268.0 L104.0 268.0" fill="none" stroke="var(--lv)" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M128.0 268.0 L128.0 436.0" fill="none" stroke="var(--lv)" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+<circle cx="584.0" cy="172.0" r="6" fill="var(--warn)"/><circle cx="584.0" cy="172.0" r="2" fill="var(--surface)"/>
+<circle cx="560.0" cy="172.0" r="6" fill="var(--warn)"/><circle cx="560.0" cy="172.0" r="2" fill="var(--surface)"/>
+<circle cx="464.0" cy="172.0" r="6" fill="var(--warn)"/><circle cx="464.0" cy="172.0" r="2" fill="var(--surface)"/>
+<circle cx="440.0" cy="172.0" r="6" fill="var(--warn)"/><circle cx="440.0" cy="172.0" r="2" fill="var(--surface)"/>
+<circle cx="392.0" cy="172.0" r="6" fill="var(--warn)"/><circle cx="392.0" cy="172.0" r="2" fill="var(--surface)"/>
+<circle cx="584.0" cy="220.0" r="6" fill="var(--warn)"/><circle cx="584.0" cy="220.0" r="2" fill="var(--surface)"/>
+<circle cx="440.0" cy="220.0" r="6" fill="var(--warn)"/><circle cx="440.0" cy="220.0" r="2" fill="var(--surface)"/>
+<circle cx="392.0" cy="220.0" r="6" fill="var(--warn)"/><circle cx="392.0" cy="220.0" r="2" fill="var(--surface)"/>
+<circle cx="128.0" cy="124.0" r="6" fill="var(--lv)"/><circle cx="128.0" cy="124.0" r="2" fill="var(--surface)"/>
+<circle cx="104.0" cy="124.0" r="6" fill="var(--lv)"/><circle cx="104.0" cy="124.0" r="2" fill="var(--surface)"/>
+<circle cx="128.0" cy="268.0" r="6" fill="var(--lv)"/><circle cx="128.0" cy="268.0" r="2" fill="var(--surface)"/>
+<circle cx="104.0" cy="268.0" r="6" fill="var(--lv)"/><circle cx="104.0" cy="268.0" r="2" fill="var(--surface)"/>
+<circle cx="128.0" cy="340.0" r="6" fill="var(--lv)"/><circle cx="128.0" cy="340.0" r="2" fill="var(--surface)"/>
+<circle cx="80.0" cy="340.0" r="6" fill="var(--lv)"/><circle cx="80.0" cy="340.0" r="2" fill="var(--surface)"/>
+<circle cx="128.0" cy="436.0" r="6" fill="var(--lv)"/><circle cx="128.0" cy="436.0" r="2" fill="var(--surface)"/>
+<circle cx="80.0" cy="436.0" r="6" fill="var(--lv)"/><circle cx="80.0" cy="436.0" r="2" fill="var(--surface)"/>
+<circle cx="117.20000000000002" cy="124.0" r="3.2" fill="var(--fg)"/>
+<circle cx="117.20000000000002" cy="268.0" r="3.2" fill="var(--fg)"/>
+<text x="584.0" y="160.0" text-anchor="middle" font-size="10" font-weight="600" fill="var(--warn)">L</text>
+<text x="584.0" y="240.0" text-anchor="middle" font-size="10" font-weight="600" fill="var(--warn)">N</text>
+<text x="392.0" y="160.0" text-anchor="middle" font-size="10" font-weight="600" fill="var(--warn)">AC</text>
+<text x="392.0" y="240.0" text-anchor="middle" font-size="10" font-weight="600" fill="var(--warn)">AC</text>
+<text x="512.0" y="160.0" text-anchor="middle" font-size="10" font-weight="600" fill="var(--warn)">F1</text>
+<text x="440.0" y="160.0" text-anchor="middle" font-size="10" font-weight="600" fill="var(--warn)">RV1</text>
+<text x="117.20000000000002" y="112.0" text-anchor="middle" font-size="10" font-weight="600" fill="var(--lv)">−Vo</text>
+<text x="117.20000000000002" y="256.0" text-anchor="middle" font-size="10" font-weight="600" fill="var(--lv)">+Vo</text>
+<text x="104.0" y="344.0" text-anchor="middle" font-size="10" font-weight="600" fill="var(--lv)">C1</text>
+<text x="156.79999999999998" y="344.0" text-anchor="start" font-size="12" font-weight="600" fill="var(--lv)">+</text>
+<text x="156.79999999999998" y="440.0" text-anchor="start" font-size="10" font-weight="600" fill="var(--lv)">+5 V</text>
+<text x="80.0" y="458.0" text-anchor="middle" font-size="10" font-weight="600" fill="var(--lv)">GND</text>
+<text x="488.0" y="299.20000000000005" text-anchor="middle" font-size="10" font-weight="600" fill="var(--warn)">ZONA DE RED</text>
+</svg></div>
+      <figcaption>La misma placa dada la vuelta de izquierda a derecha, tal como la ves al soldar: la columna 1 queda a la derecha. Las pistas se hacen con hilo desnudo de 0,5 mm o más, soldado en cada pad por el que pasa, no solo con estaño.</figcaption>
+    </figure>
+  </section>
+
+  <section>
+    <h2>Los pines del módulo</h2>
+    <p>Los dos pines de red están a 5 mm y entran en dos agujeros alternos (columna 10, filas 6 y 8). Los dos de salida están a 29,1 mm de ellos, que son 11,45 agujeros: caen <strong>entre</strong> las columnas 21 y 22, en las filas 4 (−Vo) y 10 (+Vo).</p>
+    <p>Presenta el módulo antes de soldar nada y marca dónde caen. Haz ahí dos taladros de 1 mm entre los dos pads y suelda cada pin a los dos pads vecinos a la vez. No dobles los pines a la fuerza: salen de la resina y se pueden partir por dentro.</p>
+    <p>Medidas tomadas de la huella de KiCad del HLK-PMxx. El módulo lleva marcado AC, −Vo y +Vo en la carcasa: si el tuyo no coincide con el dibujo, manda el módulo.</p>
+  </section>
+
+  <section>
+    <h2>Material</h2>
+    <div class="tbl">
+    <table>
+      <thead><tr><th>Ref</th><th>Pieza</th><th>Nota</th></tr></thead>
+      <tbody>
+        <tr><td class="mono">—</td><td>HLK-PM01</td><td>230 VAC → 5 V, 600 mA</td></tr>
+        <tr><td class="mono">—</td><td>Placa perforada 5 × 7 cm, FR4, pads sueltos</td><td>24 × 18 agujeros</td></tr>
+        <tr><td class="mono">F1</td><td>Fusible lento T 500 mA, 250 V, con hilos</td><td>Tumbado, de (3, 6) a (7, 6)</td></tr>
+        <tr><td class="mono">RV1</td><td>Varistor de 275 VAC, paso 5 mm (tipo S07K275)</td><td>De (8, 6) a (8, 8), después del fusible. Recomendable</td></tr>
+        <tr><td class="mono">C1</td><td>Electrolítico 470 µF, 10 V o más, 105 °C</td><td>Positivo en (21, 13), negativo en (23, 13); abre un poco las patas</td></tr>
+        <tr><td class="mono">J1, J2</td><td>Dos borneras de tornillo de 2 polos, paso 5,08 mm</td><td>J1 en (2, 6) y (2, 8); J2 en (21, 17) y (23, 17)</td></tr>
+        <tr><td class="mono">—</td><td>Cajita de plástico (ABS) y 4 separadores de nailon M3</td><td>Con paso para los dos cables</td></tr>
+        <tr><td class="mono">—</td><td>Cable de red de 0,5–0,75 mm² con doble aislamiento y punteras</td><td>De la regleta del radiador a J1</td></tr>
+      </tbody>
+    </table>
+    </div>
+  </section>
+
+  <section>
+    <h2>Orden de montaje</h2>
+    <ol>
+      <li><strong>Quita los pads marcados con ×</strong> girando a mano una broca de 3 mm por la cara de cobre: la fila 7 de la columna 2 a la 10 (entre fase y neutro) y las columnas 15 y 16 de la fila 3 a la 11 (bajo el módulo, entre red y 5 V). Un pad suelto en medio acorta la distancia de aislamiento.</li>
+      <li><strong>Taladra los dos agujeros de salida</strong> del módulo, como se explica arriba.</li>
+      <li><strong>Suelda por orden de altura:</strong> F1, RV1, las dos borneras, C1 y, al final, el módulo, bien asentado contra la placa.</li>
+      <li><strong>Pistas de red</strong> (hilo desnudo por debajo): J1-L (2, 6) con el fusible en (3, 6); la otra pata del fusible (7, 6) con RV1 (8, 6) y el pin AC (10, 6); J1-N (2, 8) recto por la fila 8 hasta RV1 (8, 8) y el pin AC (10, 8).</li>
+      <li><strong>Pistas de 5 V:</strong> −Vo por la fila 4 hasta la columna 23 y baja por ella hasta J2 (23, 17), pasando por el negativo de C1. +Vo baja por la columna 21 hasta J2 (21, 17), pasando por el positivo de C1.</li>
+      <li><strong>Limpia el flux y revisa con lupa</strong> que no hay hilos ni gotas de estaño entre la fila 6 y la 8, ni nada soldado entre las columnas 11 y 20.</li>
+    </ol>
+  </section>
+
+  <section>
+    <h2>Comprobar antes de enchufar</h2>
+    <ul>
+      <li>Polímetro en continuidad: J1-L con J1-N, <strong>abierto</strong>. Cada borne de J1 con cada borne de J2, <strong>abierto</strong>. J1-L con el pin AC de la fila 6, pita (pasa por el fusible).</li>
+      <li>Primera vez, dentro de su caja, con un cable con clavija y sin el ESP: entre los bornes de J2 debe haber de 4,9 a 5,2 V, con el positivo en (21, 17).</li>
+      <li>Solo entonces se lleva a los dos pines de +5 V y masa de la placa del ESP: (11, 24) y (11, 25) del plano del arnés.</li>
+    </ul>
+  </section>
+
+  <section>
+    <h2>Dentro del radiador</h2>
+    <ul>
+      <li><strong>Toma de red:</strong> en la regleta, en los dos bornes donde llega el cable del enchufe (marrón y azul). No en el cable gris, que es la salida del relé hacia la resistencia.</li>
+      <li><strong>Sitio:</strong> abajo y lejos de los elementos calientes. La carcasa del módulo no debe pasar de 60 °C; se mide en la prueba térmica de la fase 5.</li>
+      <li><strong>Cables:</strong> sujetos con bridas, el de red separado de los de señal del ESP y sin poder tocar la resistencia.</li>
+      <li><strong>Masa:</strong> el GND de J2 queda unido a la masa de la placa original a través del ESP (JP6-2). No se une al chasis ni a la tierra.</li>
+    </ul>
+  </section>
+</main>

@@ -1,0 +1,6 @@
+build/
+.pio/
+.esphome/
+secrets.yaml
+__pycache__/
+*.pyc

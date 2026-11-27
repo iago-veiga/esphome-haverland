@@ -1,0 +1,14 @@
+# Captures in captures/ used as test fixtures, and the real signal on each analyzer channel.
+# Format: file  channels (CH1..CH8 of the logic analyzer, "-" = unused)
+# The channel names stored in the .sr metadata are not always right; these are.
+display-standby.sr        D1,Y1,Y2,Y3,Y4,Y5,Y6,Y7
+display-temp-change.sr    D1,Y1,Y2,Y3,Y4,Y5,Y6,Y7
+display-temp.sr           D1,Y1,Y2,Y3,Y4,Y5,Y6,Y7
+display-clock-menu.sr     D1,Y1,Y2,Y3,Y4,Y5,Y6,Y7
+display-clock-colon.sr    D1,Y8,Y2,Y3,Y4,Y5,Y6,Y7
+display-decimal-point.sr  D1,Y8,Y2,Y3,Y4,Y5,Y6,Y7
+led-green.sr              D1,Y1,Y2,Y3,Y4,Y5,Y6,Y7
+led-manual.sr             D1,Y1,Y2,Y3,Y4,Y5,Y6,Y7
+led-eco.sr                ECO,COMFORT,D1
+led-manual-2.sr           ECO,COMFORT,D1
+led-comfort.sr            ECO,COMFORT,D1

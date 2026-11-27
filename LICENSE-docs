@@ -1,0 +1,19 @@
+Documentation, hardware plans and photos
+
+Copyright (c) 2026 Iago Veiga
+
+The documentation (README files and everything under docs/ and hardware/), the hardware plans,
+the photos and the logic-analyzer captures in this repository are licensed under the Creative
+Commons Attribution-ShareAlike 4.0 International License (CC BY-SA 4.0).
+
+You are free to share and adapt them for any purpose, including commercially, as long as you
+give appropriate credit, indicate if changes were made, and distribute your contributions under
+the same license.
+
+Full license text: https://creativecommons.org/licenses/by-sa/4.0/legalcode
+
+The source code (components/, tools/, test/, Makefile) is licensed under the MIT License, see
+LICENSE.
+
+These materials describe modifications to a mains-powered appliance. They are provided as is,
+without warranty of any kind; you use them at your own risk.

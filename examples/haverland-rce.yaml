@@ -1,0 +1,103 @@
+# Haverland RC-E radiator with an ESP32-S3 on the original MARSAN-05 board.
+# Hardware and wiring: hardware/README.md. Options: README.md.
+
+esphome:
+  name: haverland-radiator
+  friendly_name: Radiator
+
+esp32:
+  board: esp32-s3-devkitc-1
+  variant: esp32s3
+  framework:
+    type: esp-idf
+
+external_components:
+  # When using it from your own config:
+  #   - source: github://iago-veiga/esphome-haverland@v0.1.0
+  #     components: [haverland]
+  - source:
+      type: local
+      path: ../components
+
+logger:
+  # The DevKit "UART" port, so the native USB is not involved in booting.
+  hardware_uart: UART0
+
+api:
+  encryption:
+    key: !secret api_encryption_key
+  actions:
+    # Diagnostics from Home Assistant (Developer tools → Actions).
+    - action: press_key
+      variables:
+        key: string  # ok, up, prog, down, manual, left, power
+        ms: int
+      then:
+        - haverland.press_key:
+            id: radiator
+            key: !lambda return key;
+            duration: !lambda return ms;
+    - action: trace_panel
+      variables:
+        enabled: bool
+      then:
+        - haverland.set_trace:
+            id: radiator
+            enabled: !lambda return enabled;
+
+ota:
+  - platform: esphome
+    password: !secret ota_password
+
+wifi:
+  ssid: !secret wifi_ssid
+  password: !secret wifi_password
+  ap:
+    password: !secret fallback_ap_password
+
+captive_portal:
+
+climate:
+  - platform: haverland
+    id: radiator
+    name: Radiator
+    heater_power: 1000  # RC8E: 8 elements x 125 W
+    restore_after_power_loss: true
+    # pins:              # only if your harness differs from hardware/README.md
+    #   segments: [4, 5, 6, 7, 15, 16, 17, 18]
+    #   d1: 8
+    #   key_power: 21
+    temperature:
+      name: Temperature
+    power:
+      id: heater_power
+      name: Power
+    relay:
+      name: Heating
+    heat_demand:
+      name: Heat demand
+    display:
+      name: Display
+    panel_state:
+      name: Panel state
+
+sensor:
+  - platform: total_daily_energy
+    name: Energy today
+    power_id: heater_power
+    unit_of_measurement: kWh
+    accuracy_decimals: 3
+    filters:
+      - multiply: 0.001
+  - platform: wifi_signal
+    name: Wi-Fi signal
+    entity_category: diagnostic
+
+time:
+  - platform: sntp
+    id: sntp_time
+
+button:
+  - platform: restart
+    name: Restart
+    entity_category: config

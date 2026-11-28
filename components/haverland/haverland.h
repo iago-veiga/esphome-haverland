@@ -121,6 +121,14 @@ class HaverlandClimate : public climate::Climate, public Component {
   std::atomic<uint32_t> last_edge_ms_{0};
   std::atomic<uint32_t> bad_period_{0};
   std::atomic<uint32_t> max_gap_us_{0};  // longest gap between D1 edges since last logged
+  // Noise on D1: edges closer than a frame can be. A burst disables the interrupt for a while
+  // instead of starving the CPU (interrupt watchdog).
+  std::atomic<uint32_t> noise_edges_{0};
+  std::atomic<bool> d1_muted_{false};
+  volatile uint32_t burst_{0};
+  uint32_t muted_ms_{0};
+  uint32_t noise_logged_ms_{0};
+  uint32_t noise_total_{0};
   gptimer_handle_t timer_{nullptr};
   // Interrupt state (both ISRs run on the same core and do not preempt each other).
   volatile uint64_t frame_t0_{0};

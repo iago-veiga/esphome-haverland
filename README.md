@@ -90,6 +90,10 @@ esp32:
 logger:
   hardware_uart: UART0
 
+wifi:
+  # ...
+  power_save_mode: none   # required, see Troubleshooting
+
 climate:
   - platform: haverland
     id: radiator
@@ -138,6 +142,16 @@ flash/PSRAM pins are rejected.
 
 The example config exposes both as Home Assistant actions, handy to explore the menus from
 *Developer tools*.
+
+## Troubleshooting
+
+| Symptom | Cause and fix |
+|---|---|
+| The ESP reboots every few minutes; the log shows `Interrupt wdt timeout` with `pm_sleep` / `phy_close_rf` in the backtrace | Wi-Fi power saving, on by default on the ESP32. Set `power_save_mode: none` under `wifi:`. |
+| After a power cut of more than ~10 s the ESP does not come back until RST is pressed | It boots into download mode: GPIO0 rises too slowly. Add the 1 kΩ pull-up from GPIO0 to 3V3 ([hardware](hardware/README.md#gpio0-pull-up-required-on-the-tested-devkit)). |
+| `Noise on the D1 line` warnings | Spurious edges on the frame sync wire. A few are harmless (they are ignored, and a burst mutes the interrupt for 100 ms). Many of them: check the D1 wire and keep it away from the relay, the faston terminals and the power supply. |
+| Reading works but no key does, or keys fail only with the cover closed | A key wire (the JP4 strip or the optocouplers' ground) loses contact. Check it with the cover in place but not screwed down. |
+| A goal ends with `Could not reach the goal (100 presses …)` | The panel did not react to the keys for 90 s. The requested state is kept and restored on the next command or power cut. |
 
 ## Safety
 

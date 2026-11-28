@@ -52,6 +52,9 @@ ota:
 wifi:
   ssid: !secret wifi_ssid
   password: !secret wifi_password
+  # Required: with Wi-Fi power saving (the ESP32 default) the ESP32-S3 rebooted every few
+  # minutes (interrupt watchdog in pm_sleep → phy_close_rf). It runs on mains anyway.
+  power_save_mode: none
   ap:
     password: !secret fallback_ap_password
 

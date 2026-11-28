@@ -74,6 +74,10 @@ esp32:
 logger:
   hardware_uart: UART0
 
+wifi:
+  # ...
+  power_save_mode: none   # obligatorio: con el ahorro de energía el ESP32-S3 se reinicia a ratos
+
 climate:
   - platform: haverland
     id: radiador

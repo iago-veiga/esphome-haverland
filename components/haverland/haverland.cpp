@@ -23,6 +23,9 @@ static constexpr uint16_t GOAL_MAX_PRESSES = 100;
 static constexpr uint32_t NO_SCAN_MS = 300;         // no D1 edges = no mains
 static constexpr uint32_t RESTORE_DELAY_MS = 3000;  // after mains returns, before restoring
 static constexpr uint32_t PROG_LONG_MS = 2100;      // PROG held this long opens the menu
+static constexpr uint32_t NOISE_GAP_US = 5000;      // D1 edges closer than this are noise
+static constexpr uint32_t NOISE_BURST = 20;         // noise edges in a row that mute D1
+static constexpr uint32_t MUTE_MS = 100;            // how long D1 stays muted after a burst
 
 static inline uint32_t now_ms() { return (uint32_t) (esp_timer_get_time() / 1000); }
 
@@ -40,6 +43,19 @@ void HaverlandClimate::d1_isr_(void *arg) {
 
   if (self->last_edge_t_ != 0) {
     uint32_t gap = (uint32_t) (t0 - self->last_edge_t_);
+    if (gap < NOISE_GAP_US) {
+      // Not a frame start: noise. Count it and, if it keeps coming, stop listening for a while.
+      self->last_edge_t_ = t0;
+      self->noise_edges_.fetch_add(1, std::memory_order_relaxed);
+      if (++self->burst_ >= NOISE_BURST) {
+        gpio_intr_disable(static_cast<gpio_num_t>(self->pins_.d1));
+        self->d1_muted_.store(true, std::memory_order_relaxed);
+      }
+      self->sample_idx_ = 10;  // drop the frame in progress
+      self->frame_t0_ = 0;
+      return;
+    }
+    self->burst_ = 0;
     if (gap > self->max_gap_us_.load(std::memory_order_relaxed))
       self->max_gap_us_.store(gap, std::memory_order_relaxed);
   }
@@ -208,6 +224,28 @@ void HaverlandClimate::loop() {
     this->frames_ok_++;
     if (this->tracker_.feed(f))
       this->on_stable_frame_();
+  }
+
+  // Noise on D1 (see d1_isr_): re-enable the interrupt after a burst, and report it.
+  if (this->d1_muted_.load(std::memory_order_relaxed)) {
+    if (this->muted_ms_ == 0) {
+      this->muted_ms_ = now;
+    } else if (now - this->muted_ms_ >= MUTE_MS) {
+      this->muted_ms_ = 0;
+      this->burst_ = 0;
+      this->d1_muted_.store(false, std::memory_order_relaxed);
+      this->last_edge_ms_.store(now, std::memory_order_relaxed);  // not a power cut
+      gpio_intr_enable(static_cast<gpio_num_t>(this->pins_.d1));
+    }
+  }
+  const uint32_t noise = this->noise_edges_.load(std::memory_order_relaxed);
+  if (noise != 0 && now - this->noise_logged_ms_ >= 10000) {
+    this->noise_edges_.fetch_sub(noise, std::memory_order_relaxed);
+    this->noise_total_ += noise;
+    this->noise_logged_ms_ = now;
+    ESP_LOGW(TAG, "Noise on the D1 line: %u spurious edges in the last 10 s (%u in total). Check the D1 "
+                  "wire and keep it away from mains and the relay.",
+             (unsigned) noise, (unsigned) this->noise_total_);
   }
 
   // Gaps in the scan (more than 4 frames without a D1 edge) are logged: the board pauses

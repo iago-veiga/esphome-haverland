@@ -32,6 +32,9 @@ CONF_HEAT_DEMAND = "heat_demand"
 CONF_DISPLAY = "display"
 CONF_PANEL_STATE = "panel_state"
 CONF_PINS = "pins"
+CONF_TEMPERATURE_TIMEOUT = "temperature_timeout"
+CONF_ROOM_TEMPERATURE_SENSOR = "room_temperature_sensor"
+CONF_ROOM_TEMPERATURE_MODE = "room_temperature_mode"
 CONF_ENABLED = "enabled"
 
 # Panel inputs are read in one go from GPIO_IN_REG, so they must be GPIO 0-31. On the
@@ -100,6 +103,13 @@ CONFIG_SCHEMA = cv.All(
             # After a power cut the board comes back in standby: put back the last state.
             cv.Optional(CONF_RESTORE_AFTER_POWER_LOSS, default=True): cv.boolean,
             cv.Optional(CONF_PINS, default={}): PINS_SCHEMA,
+            # The panel shows the room temperature only while the radiator is on.
+            cv.Optional(CONF_TEMPERATURE_TIMEOUT, default="10min"): cv.positive_time_period_milliseconds,
+            # Another room sensor for the climate entity (e.g. platform: homeassistant).
+            cv.Optional(CONF_ROOM_TEMPERATURE_SENSOR): cv.use_id(sensor.Sensor),
+            cv.Optional(CONF_ROOM_TEMPERATURE_MODE, default="fallback"): cv.one_of(
+                "fallback", "always", lower=True
+            ),
             cv.Optional(CONF_TEMPERATURE): sensor.sensor_schema(
                 unit_of_measurement=UNIT_CELSIUS,
                 accuracy_decimals=1,
@@ -139,6 +149,11 @@ async def to_code(config):
 
     cg.add(var.set_heater_power(config[CONF_HEATER_POWER]))
     cg.add(var.set_restore_after_power_loss(config[CONF_RESTORE_AFTER_POWER_LOSS]))
+
+    cg.add(var.set_temperature_timeout(config[CONF_TEMPERATURE_TIMEOUT]))
+    if CONF_ROOM_TEMPERATURE_SENSOR in config:
+        room = await cg.get_variable(config[CONF_ROOM_TEMPERATURE_SENSOR])
+        cg.add(var.set_room_temperature_sensor(room, config[CONF_ROOM_TEMPERATURE_MODE] == "always"))
 
     pins = config[CONF_PINS]
     for i, gpio in enumerate(pins["segments"]):

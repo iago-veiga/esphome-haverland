@@ -19,7 +19,7 @@ panel buttons still work by hand.
 | Entity | Notes |
 |---|---|
 | `climate` | Modes **off** / **heat** (manual) / **auto** (the radiator's own weekly program). Setpoint 5–32 °C in 0.5 °C steps (manual mode). Action *heating* / *idle* from the relay. |
-| Temperature | Room temperature from the board's own sensor, 0.5 °C resolution, **only while the display shows it** (not in standby). |
+| Temperature | Room temperature from the board's own sensor, 0.5 °C resolution, **only while the display shows it**. With the radiator off it becomes *unknown* after `temperature_timeout`; the `climate` entity can use another room sensor meanwhile (`room_temperature_sensor`). |
 | Power | Estimated: relay closed × rated power (1000 W on an RC8E). Good enough for the Energy dashboard. |
 | Heating | The relay. |
 | Heat demand | The board's "calling for heat" dot (diagnostic). |
@@ -78,7 +78,7 @@ Add the component to your ESPHome config:
 
 ```yaml
 external_components:
-  - source: github://iago-veiga/esphome-haverland@v0.1.0
+  - source: github://iago-veiga/esphome-haverland@v0.2.0
     components: [haverland]
 
 esp32:
@@ -109,6 +109,21 @@ climate:
       name: Panel state
 ```
 
+With the radiator off the panel shows no temperature. To keep a current temperature in Home
+Assistant, give the climate entity a room sensor:
+
+```yaml
+sensor:
+  - platform: homeassistant
+    id: room_temperature
+    entity_id: sensor.bedroom_temperature
+
+climate:
+  - platform: haverland
+    # ...
+    room_temperature_sensor: room_temperature
+```
+
 A complete config, with Wi-Fi, API, energy and diagnostics, is in
 [examples/haverland-rce.yaml](examples/haverland-rce.yaml).
 
@@ -118,6 +133,9 @@ A complete config, with Wi-Fi, API, energy and diagnostics, is in
 |---|---|---|
 | `heater_power` | `1000` | Rated power in W (RC4E 500, RC6E 750, RC8E 1000, RC10E 1250, RC12E 1500). |
 | `restore_after_power_loss` | `true` | Put back the last mode and setpoint when mains returns. |
+| `temperature_timeout` | `10min` | The panel only shows the room temperature while the radiator is on. After this long without a reading it becomes unknown instead of going stale. `0s` keeps the last value. |
+| `room_temperature_sensor` | — | Id of another temperature sensor (for example `platform: homeassistant` importing a room sensor) for the `climate` entity's current temperature. |
+| `room_temperature_mode` | `fallback` | `fallback`: use it only while the panel reading is unknown (the radiator regulates on its own sensor, so that one is shown while on). `always`: always use it. |
 | `pins` | see below | Only if your wiring differs from [hardware/README.md](hardware/README.md). |
 | `temperature`, `power`, `relay`, `heat_demand`, `display`, `panel_state` | — | Optional sensors (standard ESPHome sensor options). |
 

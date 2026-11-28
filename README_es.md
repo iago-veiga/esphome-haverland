@@ -23,7 +23,10 @@ La documentación técnica está en inglés; este resumen está en castellano.
   semanal del propio radiador). Consigna de 5 a 32 °C en pasos de 0,5 °C, en modo manual. La
   acción (*calentando* o *en espera*) sale del relé.
 - **Temperatura de la habitación** que mide el propio radiador, con resolución de 0,5 °C. Solo
-  está disponible mientras el display la muestra; en standby no.
+  está disponible mientras el display la muestra. Con el radiador apagado pasa a
+  *desconocida* tras `temperature_timeout` (10 min por defecto). Mientras tanto, la entidad
+  `climate` puede usar otro sensor de la habitación (`room_temperature_sensor`), por ejemplo
+  uno de Home Assistant importado con `platform: homeassistant`.
 - **Potencia estimada:** relé cerrado × potencia nominal (1000 W en un RC8E). Sirve para el
   panel de energía.
 - Sensores de **relé**, **pide calor**, **texto del display** y **estado del panel**.
@@ -62,7 +65,7 @@ puesta en marcha están en **[hardware/README.md](hardware/README.md)**.
 
 ```yaml
 external_components:
-  - source: github://iago-veiga/esphome-haverland@v0.1.0
+  - source: github://iago-veiga/esphome-haverland@v0.2.0
     components: [haverland]
 
 esp32:

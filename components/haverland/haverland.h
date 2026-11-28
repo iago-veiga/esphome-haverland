@@ -79,6 +79,11 @@ class HaverlandClimate : public climate::Climate, public Component {
   void set_heat_demand_sensor(binary_sensor::BinarySensor *s) { this->heat_demand_sensor_ = s; }
   void set_display_sensor(text_sensor::TextSensor *s) { this->display_sensor_ = s; }
   void set_panel_state_sensor(text_sensor::TextSensor *s) { this->panel_state_sensor_ = s; }
+  void set_temperature_timeout(uint32_t ms) { this->temperature_timeout_ms_ = ms; }
+  void set_room_temperature_sensor(sensor::Sensor *s, bool always) {
+    this->room_sensor_ = s;
+    this->room_always_ = always;
+  }
 
   // Diagnostics (haverland.press_key / haverland.set_trace actions).
   // Keys: ok, up, prog, down, manual, left, power.
@@ -97,6 +102,7 @@ class HaverlandClimate : public climate::Climate, public Component {
   climate::ClimateMode observed_mode_() const;
   void publish_all_();
   void publish_climate_();
+  float current_temperature_() const;
   void step_goal_();
   void finish_goal_(const char *why);
   void press_(Key key, uint32_t ms = 150);
@@ -115,6 +121,13 @@ class HaverlandClimate : public climate::Climate, public Component {
   binary_sensor::BinarySensor *heat_demand_sensor_{nullptr};
   text_sensor::TextSensor *display_sensor_{nullptr};
   text_sensor::TextSensor *panel_state_sensor_{nullptr};
+  // The panel only shows the room temperature while the radiator is on. After this long
+  // without a reading the value is dropped (unknown) instead of going stale. 0 = never.
+  uint32_t temperature_timeout_ms_{600000};
+  // Optional room sensor (e.g. imported from Home Assistant) for the climate entity: used when
+  // the panel reading is unknown, or always.
+  sensor::Sensor *room_sensor_{nullptr};
+  bool room_always_{false};
 
   // Reading
   QueueHandle_t queue_{nullptr};
@@ -145,6 +158,7 @@ class HaverlandClimate : public climate::Climate, public Component {
   Panel panel_{Panel::UNKNOWN};
   climate::ClimateMode last_on_mode_{climate::CLIMATE_MODE_HEAT};
   float temperature_{NAN};
+  uint32_t temperature_ms_{0};  // when the panel last showed the temperature
   float setpoint_{NAN};         // manual-mode setpoint, the last one seen on the display
   bool setpoint_shown_{false};  // the display is showing the setpoint right now
   bool relay_{false};

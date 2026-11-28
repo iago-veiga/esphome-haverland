@@ -13,7 +13,7 @@ esp32:
 
 external_components:
   # When using it from your own config:
-  #   - source: github://iago-veiga/esphome-haverland@v0.1.0
+  #   - source: github://iago-veiga/esphome-haverland@v0.2.0
   #     components: [haverland]
   - source:
       type: local
@@ -66,6 +66,8 @@ climate:
     name: Radiator
     heater_power: 1000  # RC8E: 8 elements x 125 W
     restore_after_power_loss: true
+    temperature_timeout: 10min
+    # room_temperature_sensor: room_temperature   # see the homeassistant sensor below
     # pins:              # only if your harness differs from hardware/README.md
     #   segments: [4, 5, 6, 7, 15, 16, 17, 18]
     #   d1: 8
@@ -85,6 +87,11 @@ climate:
       name: Panel state
 
 sensor:
+  # Optional: a room sensor from Home Assistant, for the climate entity while the radiator
+  # is off (the panel shows no temperature then).
+  # - platform: homeassistant
+  #   id: room_temperature
+  #   entity_id: sensor.bedroom_temperature
   - platform: total_daily_energy
     name: Energy today
     power_id: heater_power

@@ -138,6 +138,8 @@ void HaverlandClimate::setup() {
   this->action = climate::CLIMATE_ACTION_OFF;
   this->target_temperature = this->persisted_.setpoint;
   this->queue_ = xQueueCreate(64, sizeof(RawFrame));
+  if (this->room_sensor_ != nullptr)
+    this->room_sensor_->add_on_state_callback([this](float) { this->publish_climate_(); });
 
   // Free-running 1 MHz timer: its count timestamps each frame start and its alarms trigger
   // the readings.
@@ -183,6 +185,10 @@ void HaverlandClimate::dump_config() {
                 this->key_gpio_[1], this->key_gpio_[2], this->key_gpio_[3], this->key_gpio_[4], this->key_gpio_[5],
                 this->key_gpio_[6]);
   ESP_LOGCONFIG(TAG, "  Saved: mode %u, setpoint %.1f", this->persisted_.mode, this->persisted_.setpoint);
+  ESP_LOGCONFIG(TAG, "  Temperature timeout: %u s", (unsigned) (this->temperature_timeout_ms_ / 1000));
+  if (this->room_sensor_ != nullptr)
+    ESP_LOGCONFIG(TAG, "  Room temperature sensor: '%s' (%s)", this->room_sensor_->get_name().c_str(),
+                  this->room_always_ ? "always" : "when the panel cannot read it");
   LOG_SENSOR("  ", "Temperature", this->temperature_sensor_);
   LOG_SENSOR("  ", "Power", this->power_sensor_);
   LOG_BINARY_SENSOR("  ", "Relay", this->relay_sensor_);
@@ -276,6 +282,16 @@ void HaverlandClimate::loop() {
     this->pending_restore_ = this->restore_after_power_loss_;
   }
 
+  // The panel reading goes stale while the radiator is off: drop it after the timeout.
+  if (!std::isnan(this->temperature_) && this->temperature_timeout_ms_ != 0 &&
+      now - this->temperature_ms_ > this->temperature_timeout_ms_) {
+    ESP_LOGD(TAG, "No temperature on the panel for %u s: unknown", (unsigned) (this->temperature_timeout_ms_ / 1000));
+    this->temperature_ = NAN;
+    if (this->temperature_sensor_ != nullptr)
+      this->temperature_sensor_->publish_state(NAN);
+    this->publish_climate_();
+  }
+
   // The display text is published at most once per second (Pr:Hd blinks as a whole).
   if (this->display_sensor_ != nullptr && this->display_text_ != this->display_published_ &&
       now - this->display_published_ms_ >= 1000) {
@@ -320,6 +336,7 @@ void HaverlandClimate::on_stable_frame_() {
   float v;
   if (marsan::temperature(f, v)) {
     this->temperature_ = v;
+    this->temperature_ms_ = now;
     if (this->temperature_sensor_ != nullptr &&
         (!this->temperature_sensor_->has_state() || this->temperature_sensor_->state != v))
       this->temperature_sensor_->publish_state(v);
@@ -408,6 +425,13 @@ void HaverlandClimate::publish_all_() {
   this->publish_climate_();
 }
 
+float HaverlandClimate::current_temperature_() const {
+  if (this->room_sensor_ != nullptr && (this->room_always_ || std::isnan(this->temperature_)) &&
+      this->room_sensor_->has_state())
+    return this->room_sensor_->state;
+  return this->temperature_;
+}
+
 void HaverlandClimate::publish_climate_() {
   climate::ClimateMode mode = this->goal_active_ ? this->goal_mode_ : this->observed_mode_();
   float target = NAN;
@@ -425,14 +449,15 @@ void HaverlandClimate::publish_climate_() {
     action = climate::CLIMATE_ACTION_IDLE;
 
   bool same_target = (std::isnan(target) && std::isnan(this->target_temperature)) || target == this->target_temperature;
-  bool same_current = (std::isnan(this->temperature_) && std::isnan(this->current_temperature)) ||
-                      this->temperature_ == this->current_temperature;
+  const float current = this->current_temperature_();
+  bool same_current = (std::isnan(current) && std::isnan(this->current_temperature)) ||
+                      current == this->current_temperature;
   if (mode == this->mode && action == this->action && same_target && same_current)
     return;
   this->mode = mode;
   this->action = action;
   this->target_temperature = target;
-  this->current_temperature = this->temperature_;
+  this->current_temperature = current;
   this->publish_state();
 }
 

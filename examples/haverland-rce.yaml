@@ -13,7 +13,7 @@ esp32:
 
 external_components:
   # When using it from your own config:
-  #   - source: github://iago-veiga/esphome-haverland@v0.2.0
+  #   - source: github://iago-veiga/esphome-haverland@v0.2.1
   #     components: [haverland]
   - source:
       type: local

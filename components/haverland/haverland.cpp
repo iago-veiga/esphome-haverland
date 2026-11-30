@@ -283,8 +283,10 @@ void HaverlandClimate::loop() {
   }
 
   // The panel reading goes stale while the radiator is off: drop it after the timeout.
+  // Signed: on_stable_frame_() above stamps temperature_ms_ with a fresh now_ms(), which can
+  // be later than `now`; unsigned, that difference wraps and the reading is dropped at once.
   if (!std::isnan(this->temperature_) && this->temperature_timeout_ms_ != 0 &&
-      now - this->temperature_ms_ > this->temperature_timeout_ms_) {
+      (int32_t) (now - this->temperature_ms_) > (int32_t) this->temperature_timeout_ms_) {
     ESP_LOGD(TAG, "No temperature on the panel for %u s: unknown", (unsigned) (this->temperature_timeout_ms_ / 1000));
     this->temperature_ = NAN;
     if (this->temperature_sensor_ != nullptr)

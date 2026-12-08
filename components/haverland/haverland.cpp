@@ -29,6 +29,7 @@ static constexpr uint32_t MUTE_MS = 100;            // how long D1 stays muted a
 static constexpr uint32_t SETTLE_MS = 2000;         // after the ESP's own press, before trusting the panel
 static constexpr uint32_t HAND_IDLE_MS = 15000;     // after someone uses the panel, before fixing the light
 static constexpr uint32_t PEEK_MAX_MS = 6000;       // longest the light stays on for a peek
+static constexpr uint32_t PEEK_RETRY_MS = 60000;    // peek interval while there is no reading
 static constexpr uint8_t LIGHT_MAX_TRIES = 3;       // presses of the left key before giving up
 
 static inline uint32_t now_ms() { return (uint32_t) (esp_timer_get_time() / 1000); }
@@ -387,7 +388,10 @@ void HaverlandClimate::on_stable_frame_() {
   // Someone using the panel by hand (a new panel state, or the setpoint shown by up/down).
   // Turning the light on or off there becomes the wanted state, and the ESP leaves the light
   // alone for a while.
-  if ((this->panel_ != prev || (this->setpoint_shown_ && !prev_setpoint_shown)) && !this->esp_acting_(now)) {
+  // The first state seen after a restart or a power cut is not a hand change.
+  const bool known_before = prev != Panel::UNKNOWN && prev != Panel::NO_POWER;
+  if (known_before && (this->panel_ != prev || (this->setpoint_shown_ && !prev_setpoint_shown)) &&
+      !this->esp_acting_(now)) {
     this->hand_ms_ = now;
     this->light_tries_ = 0;
     const bool was_lit = prev == Panel::MANUAL || prev == Panel::PROGRAM;
@@ -687,19 +691,15 @@ bool HaverlandClimate::step_light_() {
     this->peek_active_ = false;
     return false;
   }
-  // Wait until the panel has reacted to the last press of the ESP, and leave the person at
-  // the panel alone for a while.
-  if (this->auto_release_ms_ != 0 && (int32_t) (now - this->auto_release_ms_) < (int32_t) SETTLE_MS)
-    return true;
-  if (this->hand_ms_ != 0 && (int32_t) (now - this->hand_ms_) < (int32_t) HAND_IDLE_MS)
-    return false;
-
+  // A peek ends as soon as the temperature is read: the panel has already reacted, so the
+  // light goes off again without waiting (it stays on for under a second).
+  bool peek_read = false;
   if (this->peek_active_) {
-    const bool read = lit && this->shows_temperature_ && (int32_t) (this->temperature_ms_ - this->peek_started_ms_) > 0;
+    peek_read = lit && this->shows_temperature_ && (int32_t) (this->temperature_ms_ - this->peek_started_ms_) > 0;
     const bool late = now - this->peek_started_ms_ > PEEK_MAX_MS;
-    if (!read && !late)
+    if (!peek_read && !late)
       return true;
-    if (read)
+    if (peek_read)
       ESP_LOGD(TAG, "Peek: %.1f °C after %u ms", this->temperature_, (unsigned) (now - this->peek_started_ms_));
     else
       ESP_LOGW(TAG, "Peek: no temperature after %u ms (display '%s')", (unsigned) PEEK_MAX_MS,
@@ -708,8 +708,20 @@ bool HaverlandClimate::step_light_() {
     this->light_tries_ = 0;
   }
 
+  // Otherwise wait until the panel has reacted to the last press of the ESP, and leave the
+  // person at the panel alone for a while.
+  if (!peek_read) {
+    if (this->auto_release_ms_ != 0 && (int32_t) (now - this->auto_release_ms_) < (int32_t) SETTLE_MS)
+      return true;
+    if (this->hand_ms_ != 0 && (int32_t) (now - this->hand_ms_) < (int32_t) HAND_IDLE_MS)
+      return false;
+  }
+
+  // Without a reading (e.g. after the ESP restarts) the peek comes after a minute, not after
+  // the whole interval.
+  const uint32_t peek_wait = std::isnan(this->temperature_) ? PEEK_RETRY_MS : this->peek_interval_ms_;
   if (dark && !this->light_wanted_ && this->peek_enabled_ && this->peek_interval_ms_ != 0 &&
-      now - this->peek_last_ms_ >= this->peek_interval_ms_) {
+      now - this->peek_last_ms_ >= peek_wait) {
     ESP_LOGD(TAG, "Peek: turning the light on to read the temperature");
     this->peek_active_ = true;
     this->peek_started_ms_ = now;

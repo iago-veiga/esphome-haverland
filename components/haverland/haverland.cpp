@@ -26,6 +26,11 @@ static constexpr uint32_t PROG_LONG_MS = 2100;      // PROG held this long opens
 static constexpr uint32_t NOISE_GAP_US = 5000;      // D1 edges closer than this are noise
 static constexpr uint32_t NOISE_BURST = 20;         // noise edges in a row that mute D1
 static constexpr uint32_t MUTE_MS = 100;            // how long D1 stays muted after a burst
+static constexpr uint32_t SETTLE_MS = 2000;         // after the ESP's own press, before trusting the panel
+static constexpr uint32_t HAND_IDLE_MS = 15000;     // after someone uses the panel, before fixing the light
+static constexpr uint32_t PEEK_MAX_MS = 6000;       // longest the light stays on for a peek
+static constexpr uint32_t PEEK_RETRY_MS = 60000;    // peek interval while there is no reading
+static constexpr uint8_t LIGHT_MAX_TRIES = 3;       // presses of the left key before giving up
 
 static inline uint32_t now_ms() { return (uint32_t) (esp_timer_get_time() / 1000); }
 
@@ -134,6 +139,14 @@ void HaverlandClimate::setup() {
     this->persisted_ = {static_cast<uint8_t>(climate::CLIMATE_MODE_OFF), NAN};
   }
 
+  this->light_pref_ = this->make_entity_preference<PersistedLight>(0x4841564C);  // 'HAVL'
+  PersistedLight lp{1, 0};
+  if (this->light_pref_.load(&lp)) {
+    this->light_wanted_ = lp.light != 0;
+    this->peek_enabled_ = lp.peek != 0;
+  }
+  this->publish_light_switches_();
+
   this->mode = climate::CLIMATE_MODE_OFF;
   this->action = climate::CLIMATE_ACTION_OFF;
   this->target_temperature = this->persisted_.setpoint;
@@ -189,6 +202,11 @@ void HaverlandClimate::dump_config() {
   if (this->room_sensor_ != nullptr)
     ESP_LOGCONFIG(TAG, "  Room temperature sensor: '%s' (%s)", this->room_sensor_->get_name().c_str(),
                   this->room_always_ ? "always" : "when the panel cannot read it");
+  if (this->light_switch_ != nullptr)
+    ESP_LOGCONFIG(TAG, "  Display light: %s (saved)", ONOFF(this->light_wanted_));
+  if (this->peek_switch_ != nullptr)
+    ESP_LOGCONFIG(TAG, "  Temperature peek with the light off: %s, every %u s", ONOFF(this->peek_enabled_),
+                  (unsigned) (this->peek_interval_ms_ / 1000));
   LOG_SENSOR("  ", "Temperature", this->temperature_sensor_);
   LOG_SENSOR("  ", "Power", this->power_sensor_);
   LOG_BINARY_SENSOR("  ", "Relay", this->relay_sensor_);
@@ -218,9 +236,12 @@ void HaverlandClimate::loop() {
     gpio_set_level(this->key_gpio_[this->key_], 0);
     this->key_down_ = false;
     this->next_action_ms_ = now + GAP_MS;
+    if (this->auto_press_)
+      this->auto_release_ms_ = now;
   }
 
   RawFrame r;
+  bool got_frames = false;
   for (int n = 0; n < 16 && xQueueReceive(this->queue_, &r, 0) == pdTRUE; n++) {
     marsan::Frame f;
     if (!marsan::assemble(this->pins_, r.a, r.b, f)) {
@@ -228,8 +249,15 @@ void HaverlandClimate::loop() {
       continue;
     }
     this->frames_ok_++;
+    got_frames = true;
     if (this->tracker_.feed(f))
       this->on_stable_frame_();
+  }
+  // The stable frame only changes when the display does: while it keeps showing the same
+  // temperature, the reading is still fresh.
+  if (got_frames && this->shows_temperature_) {
+    this->temperature_ms_ = now;
+    this->peek_last_ms_ = now;
   }
 
   // Noise on D1 (see d1_isr_): re-enable the interrupt after a burst, and report it.
@@ -274,6 +302,8 @@ void HaverlandClimate::loop() {
     this->tracker_.reset();
     this->relay_ = this->demand_ = false;
     this->setpoint_shown_ = false;
+    this->shows_temperature_ = false;
+    this->peek_active_ = false;
     this->publish_all_();
   } else if (scanning && this->no_power_) {
     ESP_LOGI(TAG, "Display scan detected: the board has mains");
@@ -331,12 +361,15 @@ void HaverlandClimate::on_stable_frame_() {
   if (this->trace_)
     ESP_LOGI(TAG, "frame: %s", marsan::describe(f, this->tracker_.blinkMask()).c_str());
 
+  const Panel prev = this->panel_;
+  const bool prev_setpoint_shown = this->setpoint_shown_;
   Panel p = this->classify_(f);
   if (p != Panel::UNKNOWN)
     this->panel_ = p;
 
   float v;
-  if (marsan::temperature(f, v)) {
+  this->shows_temperature_ = marsan::temperature(f, v);
+  if (this->shows_temperature_) {
     this->temperature_ = v;
     this->temperature_ms_ = now;
     if (this->temperature_sensor_ != nullptr &&
@@ -351,6 +384,30 @@ void HaverlandClimate::on_stable_frame_() {
   this->relay_ = f.relay;
   this->demand_ = (f.dig[3] & marsan::D4_HEAT) != 0;
   this->display_text_ = marsan::text(f);
+
+  // Someone using the panel by hand (a new panel state, or the setpoint shown by up/down).
+  // Turning the light on or off there becomes the wanted state, and the ESP leaves the light
+  // alone for a while.
+  // The first state seen after a restart or a power cut is not a hand change.
+  const bool known_before = prev != Panel::UNKNOWN && prev != Panel::NO_POWER;
+  if (known_before && (this->panel_ != prev || (this->setpoint_shown_ && !prev_setpoint_shown)) &&
+      !this->esp_acting_(now)) {
+    this->hand_ms_ = now;
+    this->light_tries_ = 0;
+    const bool was_lit = prev == Panel::MANUAL || prev == Panel::PROGRAM;
+    const bool is_lit = this->panel_ == Panel::MANUAL || this->panel_ == Panel::PROGRAM;
+    bool wanted = this->light_wanted_;
+    if (prev == Panel::DISPLAY_OFF && is_lit)
+      wanted = true;
+    else if (was_lit && this->panel_ == Panel::DISPLAY_OFF)
+      wanted = false;
+    if (wanted != this->light_wanted_) {
+      ESP_LOGI(TAG, "Display light turned %s on the panel", wanted ? "on" : "off");
+      this->light_wanted_ = wanted;
+      this->save_light_();
+      this->publish_light_switches_();
+    }
+  }
 
   climate::ClimateMode m = this->observed_mode_();
   if (m != climate::CLIMATE_MODE_OFF)
@@ -508,6 +565,7 @@ void HaverlandClimate::save_persisted_(climate::ClimateMode mode, float setpoint
 void HaverlandClimate::press_(Key key, uint32_t ms) {
   ESP_LOGD(TAG, "Pressing %s (%u ms) on '%s'", KEY_NAME[key], (unsigned) ms, this->display_text_.c_str());
   gpio_set_level(this->key_gpio_[key], 1);
+  this->auto_press_ = true;
   this->key_ = key;
   this->key_down_ = true;
   this->release_ms_ = now_ms() + ms;
@@ -526,6 +584,7 @@ void HaverlandClimate::press_key(const std::string &name, uint32_t ms) {
     ESP_LOGI(TAG, "Manual key press: %s, %u ms, display '%s'", KEY_NAME[k], (unsigned) ms,
              this->display_text_.c_str());
     this->press_(static_cast<Key>(k), ms);
+    this->auto_press_ = false;  // counts as a press by hand
     return;
   }
   ESP_LOGW(TAG, "Unknown key '%s' (ok, up, prog, down, manual, left, power)", name.c_str());
@@ -556,8 +615,10 @@ void HaverlandClimate::step_goal_() {
     }
   }
 
-  if (!this->goal_active_)
+  if (!this->goal_active_) {
+    this->step_light_();
     return;
+  }
   if (now - this->goal_started_ms_ > GOAL_TIMEOUT_MS || this->goal_presses_ >= GOAL_MAX_PRESSES) {
     ESP_LOGW(TAG, "Could not reach the goal (%u presses, panel %s, display '%s')", this->goal_presses_,
              this->panel_name_(), this->display_text_.c_str());
@@ -608,6 +669,113 @@ void HaverlandClimate::step_goal_() {
         return this->finish_goal_("setpoint");
       return this->press_(this->setpoint_ < this->goal_setpoint_ ? KEY_UP : KEY_DOWN);
   }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Display light and temperature peek
+// ---------------------------------------------------------------------------------------------
+bool HaverlandClimate::esp_acting_(uint32_t now) const {
+  if (this->goal_active_ || this->peek_active_ || (this->key_down_ && this->auto_press_))
+    return true;
+  return this->auto_release_ms_ != 0 && (int32_t) (now - this->auto_release_ms_) < (int32_t) SETTLE_MS;
+}
+
+// One step towards the wanted light, when there is no goal. Returns true while busy.
+bool HaverlandClimate::step_light_() {
+  const uint32_t now = now_ms();
+  if (this->no_power_ || this->pending_restore_)
+    return false;
+  const bool lit = this->panel_ == Panel::MANUAL || this->panel_ == Panel::PROGRAM;
+  const bool dark = this->panel_ == Panel::DISPLAY_OFF;
+  if (!lit && !dark) {  // off, menu, first start: nothing to do with the light
+    this->peek_active_ = false;
+    return false;
+  }
+  // A peek ends as soon as the temperature is read: the panel has already reacted, so the
+  // light goes off again without waiting (it stays on for under a second).
+  bool peek_read = false;
+  if (this->peek_active_) {
+    peek_read = lit && this->shows_temperature_ && (int32_t) (this->temperature_ms_ - this->peek_started_ms_) > 0;
+    const bool late = now - this->peek_started_ms_ > PEEK_MAX_MS;
+    if (!peek_read && !late)
+      return true;
+    if (peek_read)
+      ESP_LOGD(TAG, "Peek: %.1f °C after %u ms", this->temperature_, (unsigned) (now - this->peek_started_ms_));
+    else
+      ESP_LOGW(TAG, "Peek: no temperature after %u ms (display '%s')", (unsigned) PEEK_MAX_MS,
+               this->display_text_.c_str());
+    this->peek_active_ = false;
+    this->light_tries_ = 0;
+  }
+
+  // Otherwise wait until the panel has reacted to the last press of the ESP, and leave the
+  // person at the panel alone for a while.
+  if (!peek_read) {
+    if (this->auto_release_ms_ != 0 && (int32_t) (now - this->auto_release_ms_) < (int32_t) SETTLE_MS)
+      return true;
+    if (this->hand_ms_ != 0 && (int32_t) (now - this->hand_ms_) < (int32_t) HAND_IDLE_MS)
+      return false;
+  }
+
+  // Without a reading (e.g. after the ESP restarts) the peek comes after a minute, not after
+  // the whole interval.
+  const uint32_t peek_wait = std::isnan(this->temperature_) ? PEEK_RETRY_MS : this->peek_interval_ms_;
+  if (dark && !this->light_wanted_ && this->peek_enabled_ && this->peek_interval_ms_ != 0 &&
+      now - this->peek_last_ms_ >= peek_wait) {
+    ESP_LOGD(TAG, "Peek: turning the light on to read the temperature");
+    this->peek_active_ = true;
+    this->peek_started_ms_ = now;
+    this->peek_last_ms_ = now;
+    this->press_(KEY_LEFT);
+    return true;
+  }
+
+  if (lit == this->light_wanted_) {
+    this->light_tries_ = 0;
+    return false;
+  }
+  if (this->light_tries_ >= LIGHT_MAX_TRIES)
+    return false;  // the left key does nothing here (e.g. frost-protection plan); retried after a change
+  if (++this->light_tries_ == LIGHT_MAX_TRIES)
+    ESP_LOGW(TAG, "Display light: last try to turn it %s", this->light_wanted_ ? "on" : "off");
+  ESP_LOGD(TAG, "Turning the display light %s", this->light_wanted_ ? "on" : "off");
+  this->press_(KEY_LEFT);
+  return true;
+}
+
+void HaverlandClimate::set_display_light(bool on) {
+  ESP_LOGI(TAG, "Display light: %s", on ? "on" : "off");
+  this->light_wanted_ = on;
+  this->light_tries_ = 0;
+  this->hand_ms_ = 0;  // an explicit request: do not wait for the panel to be idle
+  this->save_light_();
+  this->publish_light_switches_();
+}
+
+void HaverlandClimate::set_temperature_peek(bool on) {
+  ESP_LOGI(TAG, "Temperature peek: %s", on ? "on" : "off");
+  this->peek_enabled_ = on;
+  this->save_light_();
+  this->publish_light_switches_();
+}
+
+void HaverlandClimate::save_light_() {
+  PersistedLight lp{static_cast<uint8_t>(this->light_wanted_), static_cast<uint8_t>(this->peek_enabled_)};
+  this->light_pref_.save(&lp);
+}
+
+void HaverlandClimate::publish_light_switches_() {
+  if (this->light_switch_ != nullptr)
+    this->light_switch_->publish_state(this->light_wanted_);
+  if (this->peek_switch_ != nullptr)
+    this->peek_switch_->publish_state(this->peek_enabled_);
+}
+
+void HaverlandSwitch::write_state(bool state) {
+  if (this->kind_ == LIGHT)
+    this->parent_->set_display_light(state);
+  else
+    this->parent_->set_temperature_peek(state);
 }
 
 }  // namespace esphome::haverland

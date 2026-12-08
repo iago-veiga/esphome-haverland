@@ -1,6 +1,6 @@
 from esphome import automation
 import esphome.codegen as cg
-from esphome.components import binary_sensor, climate, sensor, text_sensor
+from esphome.components import binary_sensor, climate, sensor, switch, text_sensor
 from esphome.components.esp32 import VARIANT_ESP32S3, only_on_variant
 import esphome.config_validation as cv
 from esphome.const import (
@@ -12,6 +12,7 @@ from esphome.const import (
     DEVICE_CLASS_HEAT,
     DEVICE_CLASS_POWER,
     DEVICE_CLASS_TEMPERATURE,
+    ENTITY_CATEGORY_CONFIG,
     ENTITY_CATEGORY_DIAGNOSTIC,
     STATE_CLASS_MEASUREMENT,
     UNIT_CELSIUS,
@@ -20,10 +21,12 @@ from esphome.const import (
 
 from . import haverland_ns
 
-AUTO_LOAD = ["sensor", "binary_sensor", "text_sensor"]
+AUTO_LOAD = ["sensor", "binary_sensor", "switch", "text_sensor"]
 DEPENDENCIES = ["esp32"]
 
 HaverlandClimate = haverland_ns.class_("HaverlandClimate", climate.Climate, cg.Component)
+HaverlandSwitch = haverland_ns.class_("HaverlandSwitch", switch.Switch)
+SwitchKind = HaverlandSwitch.enum("Kind")
 
 CONF_HEATER_POWER = "heater_power"
 CONF_RESTORE_AFTER_POWER_LOSS = "restore_after_power_loss"
@@ -36,6 +39,9 @@ CONF_TEMPERATURE_TIMEOUT = "temperature_timeout"
 CONF_ROOM_TEMPERATURE_SENSOR = "room_temperature_sensor"
 CONF_ROOM_TEMPERATURE_MODE = "room_temperature_mode"
 CONF_ENABLED = "enabled"
+CONF_DISPLAY_LIGHT = "display_light"
+CONF_TEMPERATURE_PEEK = "temperature_peek"
+CONF_TEMPERATURE_PEEK_INTERVAL = "temperature_peek_interval"
 
 # Panel inputs are read in one go from GPIO_IN_REG, so they must be GPIO 0-31. On the
 # ESP32-S3, 0 and 3 are strapping pins, 19/20 are the native USB and 26-32 belong to the
@@ -71,6 +77,18 @@ def _input_pin(value):
 
 def _output_pin(value):
     return cv.one_of(*OUTPUT_PINS, int=True)(value)
+
+
+def _peek_interval(config):
+    # The peek must come before the reading is dropped, with time to spare for the peek itself.
+    timeout = config[CONF_TEMPERATURE_TIMEOUT].total_milliseconds
+    interval = config[CONF_TEMPERATURE_PEEK_INTERVAL].total_milliseconds
+    if CONF_TEMPERATURE_PEEK in config and timeout != 0 and interval + 60000 > timeout:
+        raise cv.Invalid(
+            f"'{CONF_TEMPERATURE_PEEK_INTERVAL}' must be at least 1 min shorter than "
+            f"'{CONF_TEMPERATURE_TIMEOUT}'"
+        )
+    return config
 
 
 def _unique_pins(config):
@@ -136,9 +154,28 @@ CONFIG_SCHEMA = cv.All(
             cv.Optional(CONF_PANEL_STATE): text_sensor.text_sensor_schema(
                 icon="mdi:radiator",
             ),
+            # The display light (left key). Saved on the ESP; also follows the panel by hand.
+            cv.Optional(CONF_DISPLAY_LIGHT): switch.switch_schema(
+                HaverlandSwitch,
+                icon="mdi:monitor-shimmer",
+                entity_category=ENTITY_CATEGORY_CONFIG,
+                default_restore_mode="DISABLED",
+            ),
+            # With the light off, turn it on for a moment every so often to read the temperature.
+            cv.Optional(CONF_TEMPERATURE_PEEK): switch.switch_schema(
+                HaverlandSwitch,
+                icon="mdi:thermometer-check",
+                entity_category=ENTITY_CATEGORY_CONFIG,
+                default_restore_mode="DISABLED",
+            ),
+            cv.Optional(CONF_TEMPERATURE_PEEK_INTERVAL, default="5min"): cv.All(
+                cv.positive_time_period_milliseconds,
+                cv.Range(min=cv.TimePeriod(minutes=1)),
+            ),
         }
     )
     .extend(cv.COMPONENT_SCHEMA),
+    _peek_interval,
     only_on_variant(supported=[VARIANT_ESP32S3]),
 )
 
@@ -174,6 +211,15 @@ async def to_code(config):
         cg.add(var.set_display_sensor(await text_sensor.new_text_sensor(conf)))
     if conf := config.get(CONF_PANEL_STATE):
         cg.add(var.set_panel_state_sensor(await text_sensor.new_text_sensor(conf)))
+    if conf := config.get(CONF_DISPLAY_LIGHT):
+        sw = await switch.new_switch(conf)
+        cg.add(sw.set_parent(var, SwitchKind.LIGHT))
+        cg.add(var.set_display_light_switch(sw))
+    if conf := config.get(CONF_TEMPERATURE_PEEK):
+        sw = await switch.new_switch(conf)
+        cg.add(sw.set_parent(var, SwitchKind.PEEK))
+        cg.add(var.set_temperature_peek_switch(sw))
+        cg.add(var.set_temperature_peek_interval(config[CONF_TEMPERATURE_PEEK_INTERVAL]))
 
 
 # Diagnostic actions: press a key by hand, and log every panel frame.

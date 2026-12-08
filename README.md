@@ -19,12 +19,14 @@ panel buttons still work by hand.
 | Entity | Notes |
 |---|---|
 | `climate` | Modes **off** / **heat** (manual) / **auto** (the radiator's own weekly program). Setpoint 5–32 °C in 0.5 °C steps (manual mode). Action *heating* / *idle* from the relay. |
-| Temperature | Room temperature from the board's own sensor, 0.5 °C resolution, **only while the display shows it**. With the radiator off it becomes *unknown* after `temperature_timeout`; the `climate` entity can use another room sensor meanwhile (`room_temperature_sensor`). |
+| Temperature | Room temperature from the board's own sensor, 0.5 °C resolution, **only while the display shows it**. With the radiator or its display light off it becomes *unknown* after `temperature_timeout`; the `climate` entity can use another room sensor meanwhile (`room_temperature_sensor`). |
 | Power | Estimated: relay closed × rated power (1000 W on an RC8E). Good enough for the Energy dashboard. |
 | Heating | The relay. |
 | Heat demand | The board's "calling for heat" dot (diagnostic). |
 | Display | What the display shows, e.g. `21.5°`, `HorA` (diagnostic). |
 | Panel state | `off`, `manual`, `program (comfort)`, `program (eco)`, `programming menu`, `display off`, `first start (Pr:Hd)`, `no mains`. |
+| Display light | Switch: turns the display light on or off (the ◀ key). It also follows the panel: turning the light off or on by hand changes the switch. After its own key presses (a change from Home Assistant, a peek) the ESP puts the light back as it was. |
+| Read temperature with the light off | Switch: with the light off, turn it on for a moment every `temperature_peek_interval` to read the room temperature, then off again. Off by default. |
 
 Every change is made the way a person would make it: one key press at a time, checking the
 display before the next one. If someone uses the panel meanwhile, the ESP adapts to what it
@@ -78,7 +80,7 @@ Add the component to your ESPHome config:
 
 ```yaml
 external_components:
-  - source: github://iago-veiga/esphome-haverland@v0.2.1
+  - source: github://iago-veiga/esphome-haverland@v0.2.2
     components: [haverland]
 
 esp32:
@@ -133,11 +135,13 @@ A complete config, with Wi-Fi, API, energy and diagnostics, is in
 |---|---|---|
 | `heater_power` | `1000` | Rated power in W (RC4E 500, RC6E 750, RC8E 1000, RC10E 1250, RC12E 1500). |
 | `restore_after_power_loss` | `true` | Put back the last mode and setpoint when mains returns. |
-| `temperature_timeout` | `10min` | The panel only shows the room temperature while the radiator is on. After this long without a reading it becomes unknown instead of going stale. `0s` keeps the last value. |
+| `temperature_timeout` | `10min` | The panel only shows the room temperature while the radiator and its display light are on. After this long without a reading it becomes unknown instead of going stale. `0s` keeps the last value. |
 | `room_temperature_sensor` | — | Id of another temperature sensor (for example `platform: homeassistant` importing a room sensor) for the `climate` entity's current temperature. |
 | `room_temperature_mode` | `fallback` | `fallback`: use it only while the panel reading is unknown (the radiator regulates on its own sensor, so that one is shown while on). `always`: always use it. |
 | `pins` | see below | Only if your wiring differs from [hardware/README.md](hardware/README.md). |
+| `temperature_peek_interval` | `5min` | How often the peek runs (minimum 1 min, and at least 1 min shorter than `temperature_timeout`). |
 | `temperature`, `power`, `relay`, `heat_demand`, `display`, `panel_state` | — | Optional sensors (standard ESPHome sensor options). |
+| `display_light`, `temperature_peek` | — | Optional switches (standard ESPHome switch options). Their state is saved on the ESP. |
 
 `pins` (GPIO numbers): `segments` (Y1–Y8, default `[4, 5, 6, 7, 15, 16, 17, 18]`), `d1` (8),
 `led_prog` (9), `led_manual` (10), `led_comfort` (11), `led_eco` (12), `relay` (13), `key_ok`

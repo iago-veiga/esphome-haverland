@@ -23,13 +23,19 @@ La documentación técnica está en inglés; este resumen está en castellano.
   semanal del propio radiador). Consigna de 5 a 32 °C en pasos de 0,5 °C, en modo manual. La
   acción (*calentando* o *en espera*) sale del relé.
 - **Temperatura de la habitación** que mide el propio radiador, con resolución de 0,5 °C. Solo
-  está disponible mientras el display la muestra. Con el radiador apagado pasa a
-  *desconocida* tras `temperature_timeout` (10 min por defecto). Mientras tanto, la entidad
+  está disponible mientras el display la muestra. Con el radiador o la luz del display
+  apagados pasa a *desconocida* tras `temperature_timeout` (10 min por defecto). Mientras tanto, la entidad
   `climate` puede usar otro sensor de la habitación (`room_temperature_sensor`), por ejemplo
   uno de Home Assistant importado con `platform: homeassistant`.
 - **Potencia estimada:** relé cerrado × potencia nominal (1000 W en un RC8E). Sirve para el
   panel de energía.
 - Sensores de **relé**, **pide calor**, **texto del display** y **estado del panel**.
+- **Luz del display** (interruptor, opción `display_light`): la enciende o apaga como la tecla
+  ◀. Sigue también al panel: si alguien la apaga o enciende a mano, el interruptor cambia.
+  Tras sus propias pulsaciones (un cambio desde Home Assistant), el ESP la deja como estaba.
+- **Leer la temperatura con la luz apagada** (interruptor, opción `temperature_peek`,
+  desactivado por defecto): enciende la luz un momento cada `temperature_peek_interval`
+  (5 min por defecto) para leer la temperatura y la vuelve a apagar.
 - **Reposición tras un corte de luz.** La placa original siempre vuelve apagada y olvida la
   consigna manual. El ESP vuelve a poner el último modo y la última consigna, se hayan fijado
   desde Home Assistant o desde el panel.
@@ -65,7 +71,7 @@ puesta en marcha están en **[hardware/README.md](hardware/README.md)**.
 
 ```yaml
 external_components:
-  - source: github://iago-veiga/esphome-haverland@v0.2.1
+  - source: github://iago-veiga/esphome-haverland@v0.2.2
     components: [haverland]
 
 esp32:

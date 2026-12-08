@@ -67,6 +67,7 @@ climate:
     heater_power: 1000  # RC8E: 8 elements x 125 W
     restore_after_power_loss: true
     temperature_timeout: 10min
+    temperature_peek_interval: 5min   # with the light off and the peek switch on
     # room_temperature_sensor: room_temperature   # see the homeassistant sensor below
     # pins:              # only if your harness differs from hardware/README.md
     #   segments: [4, 5, 6, 7, 15, 16, 17, 18]
@@ -85,6 +86,10 @@ climate:
       name: Display
     panel_state:
       name: Panel state
+    display_light:
+      name: Display light
+    temperature_peek:
+      name: Read temperature with the light off
 
 sensor:
   # Optional: a room sensor from Home Assistant, for the climate entity while the radiator

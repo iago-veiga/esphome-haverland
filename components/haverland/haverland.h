@@ -21,6 +21,7 @@
 #include "esphome/components/binary_sensor/binary_sensor.h"
 #include "esphome/components/climate/climate.h"
 #include "esphome/components/sensor/sensor.h"
+#include "esphome/components/switch/switch.h"
 #include "esphome/components/text_sensor/text_sensor.h"
 #include "esphome/core/component.h"
 #include "esphome/core/preferences.h"
@@ -54,6 +55,30 @@ struct Persisted {
   float setpoint;
 } __attribute__((packed));
 
+// Display light and temperature peek, saved apart so the mode/setpoint preference keeps its
+// size (and its saved value) from earlier versions.
+struct PersistedLight {
+  uint8_t light;  // the display light should be on
+  uint8_t peek;   // peek at the temperature while the light is off
+} __attribute__((packed));
+
+class HaverlandClimate;
+
+// Switches that belong to the climate entity: the display light and the temperature peek.
+class HaverlandSwitch : public switch_::Switch {
+ public:
+  enum Kind : uint8_t { LIGHT, PEEK };
+  void set_parent(HaverlandClimate *parent, Kind kind) {
+    this->parent_ = parent;
+    this->kind_ = kind;
+  }
+
+ protected:
+  void write_state(bool state) override;
+  HaverlandClimate *parent_{nullptr};
+  Kind kind_{LIGHT};
+};
+
 class HaverlandClimate : public climate::Climate, public Component {
  public:
   void setup() override;
@@ -84,6 +109,13 @@ class HaverlandClimate : public climate::Climate, public Component {
     this->room_sensor_ = s;
     this->room_always_ = always;
   }
+  void set_display_light_switch(HaverlandSwitch *s) { this->light_switch_ = s; }
+  void set_temperature_peek_switch(HaverlandSwitch *s) { this->peek_switch_ = s; }
+  void set_temperature_peek_interval(uint32_t ms) { this->peek_interval_ms_ = ms; }
+
+  // Display light (left key) and temperature peek, from the switches.
+  void set_display_light(bool on);
+  void set_temperature_peek(bool on);
 
   // Diagnostics (haverland.press_key / haverland.set_trace actions).
   // Keys: ok, up, prog, down, manual, left, power.
@@ -107,6 +139,10 @@ class HaverlandClimate : public climate::Climate, public Component {
   void finish_goal_(const char *why);
   void press_(Key key, uint32_t ms = 150);
   void save_persisted_(climate::ClimateMode mode, float setpoint);
+  void save_light_();
+  void publish_light_switches_();
+  bool step_light_();
+  bool esp_acting_(uint32_t now) const;
   const char *panel_name_() const;
 
   // Configuration
@@ -128,6 +164,10 @@ class HaverlandClimate : public climate::Climate, public Component {
   // the panel reading is unknown, or always.
   sensor::Sensor *room_sensor_{nullptr};
   bool room_always_{false};
+  HaverlandSwitch *light_switch_{nullptr};
+  HaverlandSwitch *peek_switch_{nullptr};
+  // With the light off, turn it on this often for a moment to read the temperature. 0 = never.
+  uint32_t peek_interval_ms_{0};
 
   // Reading
   QueueHandle_t queue_{nullptr};
@@ -159,6 +199,7 @@ class HaverlandClimate : public climate::Climate, public Component {
   climate::ClimateMode last_on_mode_{climate::CLIMATE_MODE_HEAT};
   float temperature_{NAN};
   uint32_t temperature_ms_{0};  // when the panel last showed the temperature
+  bool shows_temperature_{false};  // the stable frame shows the temperature
   float setpoint_{NAN};         // manual-mode setpoint, the last one seen on the display
   bool setpoint_shown_{false};  // the display is showing the setpoint right now
   bool relay_{false};
@@ -187,6 +228,20 @@ class HaverlandClimate : public climate::Climate, public Component {
 
   ESPPreferenceObject pref_;
   Persisted persisted_{static_cast<uint8_t>(climate::CLIMATE_MODE_OFF), NAN};
+
+  // Display light. The wanted state follows the switch and the hand: if someone turns the
+  // light on or off on the panel, that becomes the wanted state. After its own presses (a
+  // goal, a peek) the ESP puts the light back as wanted.
+  bool light_wanted_{true};
+  bool peek_enabled_{false};
+  bool auto_press_{false};         // the key being pressed was pressed by the ESP itself
+  uint32_t auto_release_ms_{0};    // when the ESP last released a key of its own
+  uint32_t hand_ms_{0};            // when someone last used the panel by hand
+  uint8_t light_tries_{0};         // presses without the light changing; gives up at 3
+  bool peek_active_{false};        // light turned on to read the temperature
+  uint32_t peek_started_ms_{0};
+  uint32_t peek_last_ms_{0};       // when the last peek started (or would have)
+  ESPPreferenceObject light_pref_;
 };
 
 }  // namespace esphome::haverland

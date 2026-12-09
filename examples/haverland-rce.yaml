@@ -100,6 +100,9 @@ sensor:
   - platform: total_daily_energy
     name: Energy today
     power_id: heater_power
+    # Power is only published when the relay changes. "left" multiplies the previous
+    # value by the elapsed time; the default ("right") would count idle time as heating.
+    method: left
     unit_of_measurement: kWh
     accuracy_decimals: 3
     filters:

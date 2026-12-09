@@ -20,7 +20,7 @@ panel buttons still work by hand.
 |---|---|
 | `climate` | Modes **off** / **heat** (manual) / **auto** (the radiator's own weekly program). Setpoint 5–32 °C in 0.5 °C steps (manual mode). Action *heating* / *idle* from the relay. |
 | Temperature | Room temperature from the board's own sensor, 0.5 °C resolution, **only while the display shows it**. With the radiator or its display light off it becomes *unknown* after `temperature_timeout`; the `climate` entity can use another room sensor meanwhile (`room_temperature_sensor`). |
-| Power | Estimated: relay closed × rated power (1000 W on an RC8E). Good enough for the Energy dashboard. |
+| Power | Estimated: relay closed × rated power (1000 W on an RC8E). Good enough for the Energy dashboard. Published only when the relay changes: integrate it with `total_daily_energy` (or `integration`) using `method: left`, as in the example. |
 | Heating | The relay. |
 | Heat demand | The board's "calling for heat" dot (diagnostic). |
 | Display | What the display shows, e.g. `21.5°`, `HorA` (diagnostic). |

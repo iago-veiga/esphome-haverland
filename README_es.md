@@ -28,7 +28,8 @@ La documentación técnica está en inglés; este resumen está en castellano.
   `climate` puede usar otro sensor de la habitación (`room_temperature_sensor`), por ejemplo
   uno de Home Assistant importado con `platform: homeassistant`.
 - **Potencia estimada:** relé cerrado × potencia nominal (1000 W en un RC8E). Sirve para el
-  panel de energía.
+  panel de energía. Solo se publica cuando cambia el relé: para integrarla con
+  `total_daily_energy` (o `integration`) hay que usar `method: left`, como en el ejemplo.
 - Sensores de **relé**, **pide calor**, **texto del display** y **estado del panel**.
 - **Luz del display** (interruptor, opción `display_light`): la enciende o apaga como la tecla
   ◀. Sigue también al panel: si alguien la apaga o enciende a mano, el interruptor cambia.

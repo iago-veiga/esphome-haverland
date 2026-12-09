@@ -30,6 +30,11 @@ static constexpr uint32_t SETTLE_MS = 2000;         // after the ESP's own press
 static constexpr uint32_t HAND_IDLE_MS = 15000;     // after someone uses the panel, before fixing the light
 static constexpr uint32_t PEEK_MAX_MS = 6000;       // longest the light stays on for a peek
 static constexpr uint32_t PEEK_RETRY_MS = 60000;    // peek interval while there is no reading
+static constexpr uint32_t PEEK_FIRST_MS = 10000;    // first peek after the ESP starts
+// The heat-demand dot blinks (~0.2 s off every 0.4 s), and the tracker only sees the blink
+// after two cycles: until then an off phase looks like the end of the demand. A demand ends
+// once the dot has been off this long.
+static constexpr uint32_t DEMAND_HOLD_MS = 1000;
 static constexpr uint8_t LIGHT_MAX_TRIES = 3;       // presses of the left key before giving up
 
 static inline uint32_t now_ms() { return (uint32_t) (esp_timer_get_time() / 1000); }
@@ -259,6 +264,11 @@ void HaverlandClimate::loop() {
     this->temperature_ms_ = now;
     this->peek_last_ms_ = now;
   }
+  // Signed: on_stable_frame_() stamps demand_ms_ with a fresh now_ms().
+  if (this->demand_ && !this->demand_dot_ && (int32_t) (now - this->demand_ms_) >= (int32_t) DEMAND_HOLD_MS) {
+    this->demand_ = false;
+    this->publish_all_();
+  }
 
   // Noise on D1 (see d1_isr_): re-enable the interrupt after a burst, and report it.
   if (this->d1_muted_.load(std::memory_order_relaxed)) {
@@ -300,7 +310,7 @@ void HaverlandClimate::loop() {
     this->no_power_ = true;
     this->panel_ = Panel::NO_POWER;
     this->tracker_.reset();
-    this->relay_ = this->demand_ = false;
+    this->relay_ = this->demand_ = this->demand_dot_ = false;
     this->setpoint_shown_ = false;
     this->shows_temperature_ = false;
     this->peek_active_ = false;
@@ -382,7 +392,11 @@ void HaverlandClimate::on_stable_frame_() {
     this->setpoint_shown_ = true;
   }
   this->relay_ = f.relay;
-  this->demand_ = (f.dig[3] & marsan::D4_HEAT) != 0;
+  this->demand_dot_ = (f.dig[3] & marsan::D4_HEAT) != 0;
+  if (this->demand_dot_) {
+    this->demand_ms_ = now;
+    this->demand_ = true;
+  }
   this->display_text_ = marsan::text(f);
 
   // Someone using the panel by hand (a new panel state, or the setpoint shown by up/down).
@@ -717,9 +731,11 @@ bool HaverlandClimate::step_light_() {
       return false;
   }
 
-  // Without a reading (e.g. after the ESP restarts) the peek comes after a minute, not after
-  // the whole interval.
-  const uint32_t peek_wait = std::isnan(this->temperature_) ? PEEK_RETRY_MS : this->peek_interval_ms_;
+  // Without a reading the peek does not wait for the whole interval: the first one comes
+  // 10 s after the ESP starts, and then one every minute until it reads something.
+  uint32_t peek_wait = this->peek_interval_ms_;
+  if (std::isnan(this->temperature_))
+    peek_wait = this->peek_last_ms_ == 0 ? PEEK_FIRST_MS : PEEK_RETRY_MS;
   if (dark && !this->light_wanted_ && this->peek_enabled_ && this->peek_interval_ms_ != 0 &&
       now - this->peek_last_ms_ >= peek_wait) {
     ESP_LOGD(TAG, "Peek: turning the light on to read the temperature");

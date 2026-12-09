@@ -22,11 +22,11 @@ panel buttons still work by hand.
 | Temperature | Room temperature from the board's own sensor, 0.5 °C resolution, **only while the display shows it**. With the radiator or its display light off it becomes *unknown* after `temperature_timeout`; the `climate` entity can use another room sensor meanwhile (`room_temperature_sensor`). |
 | Power | Estimated: relay closed × rated power (1000 W on an RC8E). Good enough for the Energy dashboard. Published only when the relay changes: integrate it with `total_daily_energy` (or `integration`) using `method: left`, as in the example. |
 | Heating | The relay. |
-| Heat demand | The board's "calling for heat" dot (diagnostic). |
+| Heat demand | The board's "calling for heat" dot (diagnostic). The dot blinks while heating; the sensor stays on through the blink and goes off 1 s after the dot does. |
 | Display | What the display shows, e.g. `21.5°`, `HorA` (diagnostic). |
 | Panel state | `off`, `manual`, `program (comfort)`, `program (eco)`, `programming menu`, `display off`, `first start (Pr:Hd)`, `no mains`. |
 | Display light | Switch: turns the display light on or off (the ◀ key). It also follows the panel: turning the light off or on by hand changes the switch. After its own key presses (a change from Home Assistant, a peek) the ESP puts the light back as it was. |
-| Read temperature with the light off | Switch: with the light off, turn it on for a moment every `temperature_peek_interval` to read the room temperature, then off again. Off by default. |
+| Read temperature with the light off | Switch: with the light off, turn it on for a moment every `temperature_peek_interval` to read the room temperature, then off again. Without a reading (after the ESP starts) the first peek comes after 10 s, then one a minute until it reads. Off by default. |
 
 Every change is made the way a person would make it: one key press at a time, checking the
 display before the next one. If someone uses the panel meanwhile, the ESP adapts to what it
@@ -80,7 +80,7 @@ Add the component to your ESPHome config:
 
 ```yaml
 external_components:
-  - source: github://iago-veiga/esphome-haverland@v0.2.2
+  - source: github://iago-veiga/esphome-haverland@v0.2.3
     components: [haverland]
 
 esp32:

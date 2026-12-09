@@ -31,12 +31,15 @@ La documentación técnica está en inglés; este resumen está en castellano.
   panel de energía. Solo se publica cuando cambia el relé: para integrarla con
   `total_daily_energy` (o `integration`) hay que usar `method: left`, como en el ejemplo.
 - Sensores de **relé**, **pide calor**, **texto del display** y **estado del panel**.
+  El punto de «pide calor» parpadea mientras calienta: el sensor sigue encendido durante el
+  parpadeo y se apaga 1 s después que el punto.
 - **Luz del display** (interruptor, opción `display_light`): la enciende o apaga como la tecla
   ◀. Sigue también al panel: si alguien la apaga o enciende a mano, el interruptor cambia.
   Tras sus propias pulsaciones (un cambio desde Home Assistant), el ESP la deja como estaba.
 - **Leer la temperatura con la luz apagada** (interruptor, opción `temperature_peek`,
   desactivado por defecto): enciende la luz un momento cada `temperature_peek_interval`
-  (5 min por defecto) para leer la temperatura y la vuelve a apagar.
+  (5 min por defecto) para leer la temperatura y la vuelve a apagar. Sin lectura (al arrancar
+  el ESP), la primera es a los 10 s, y luego una por minuto hasta que lea.
 - **Reposición tras un corte de luz.** La placa original siempre vuelve apagada y olvida la
   consigna manual. El ESP vuelve a poner el último modo y la última consigna, se hayan fijado
   desde Home Assistant o desde el panel.

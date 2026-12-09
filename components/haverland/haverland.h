@@ -204,6 +204,8 @@ class HaverlandClimate : public climate::Climate, public Component {
   bool setpoint_shown_{false};  // the display is showing the setpoint right now
   bool relay_{false};
   bool demand_{false};
+  bool demand_dot_{false};  // heat-demand dot in the last stable frame (demand_ holds it through a blink)
+  uint32_t demand_ms_{0};   // last time the dot was seen on
   bool no_power_{true};
   uint32_t power_back_ms_{0};
   bool pending_restore_{false};

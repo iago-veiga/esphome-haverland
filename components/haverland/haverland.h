@@ -240,6 +240,7 @@ class HaverlandClimate : public climate::Climate, public Component {
   uint32_t auto_release_ms_{0};    // when the ESP last released a key of its own
   uint32_t hand_ms_{0};            // when someone last used the panel by hand
   uint8_t light_tries_{0};         // presses without the light changing; gives up at 3
+  uint8_t setpoint_tries_{0};      // presses of up to read an unknown setpoint; gives up at 3
   bool peek_active_{false};        // light turned on to read the temperature
   uint32_t peek_started_ms_{0};
   uint32_t peek_last_ms_{0};       // when the last peek started (or would have)

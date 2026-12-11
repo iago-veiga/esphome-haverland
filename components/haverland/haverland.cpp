@@ -434,7 +434,9 @@ void HaverlandClimate::on_stable_frame_() {
   // right after mains returns (the board starts in standby by itself).
   if (!this->goal_active_ && !this->pending_restore_ && !this->hold_persist_ && now - this->power_back_ms_ > 10000 &&
       (this->panel_ == Panel::STANDBY || this->panel_ == Panel::MANUAL || this->panel_ == Panel::PROGRAM)) {
-    this->save_persisted_(m, m == climate::CLIMATE_MODE_HEAT ? this->setpoint_ : this->persisted_.setpoint);
+    // After the ESP restarts the setpoint stays unknown until the panel shows it: keep the saved one.
+    const bool known = m == climate::CLIMATE_MODE_HEAT && !std::isnan(this->setpoint_);
+    this->save_persisted_(m, known ? this->setpoint_ : this->persisted_.setpoint);
   }
 
   this->publish_all_();
@@ -511,7 +513,9 @@ void HaverlandClimate::publish_climate_() {
   if (this->goal_active_ && !std::isnan(this->goal_setpoint_))
     target = this->goal_setpoint_;
   else if (mode == climate::CLIMATE_MODE_HEAT)
-    target = this->setpoint_;
+    // Until the panel shows the setpoint (after the ESP restarts), the saved one: without a
+    // target, Home Assistant hides the setpoint control.
+    target = std::isnan(this->setpoint_) ? this->persisted_.setpoint : this->setpoint_;
 
   climate::ClimateAction action;
   if (this->relay_ || this->demand_)
@@ -743,6 +747,16 @@ bool HaverlandClimate::step_light_() {
     this->peek_started_ms_ = now;
     this->peek_last_ms_ = now;
     this->press_(KEY_LEFT);
+    return true;
+  }
+
+  // Setpoint unknown (the ESP restarted): in manual, the first press of up only shows it.
+  if (!std::isnan(this->setpoint_)) {
+    this->setpoint_tries_ = 0;
+  } else if (this->panel_ == Panel::MANUAL && this->setpoint_tries_ < LIGHT_MAX_TRIES) {
+    this->setpoint_tries_++;
+    ESP_LOGD(TAG, "Setpoint unknown: pressing up to show it");
+    this->press_(KEY_UP);
     return true;
   }
 

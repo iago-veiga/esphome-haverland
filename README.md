@@ -36,8 +36,9 @@ After a power cut the original board always comes back **off** and forgets the m
 setpoint. The ESP puts back the last mode and setpoint (whether set from Home Assistant or on
 the panel). This can be disabled with `restore_after_power_loss: false`.
 
-When the ESP itself restarts, the board keeps running but the ESP no longer knows the manual
-setpoint. It shows the last saved one and, as soon as the display is lit in manual mode, presses
+When only the ESP restarts (an update, a crash), the board keeps running: the ESP restores
+nothing (it only does so when it finds the board in standby, as after a power cut) and leaves
+the panel as it is. It no longer knows the manual setpoint, though. It shows the last saved one and, as soon as the display is lit in manual mode, presses
 ▲ once (the first press only shows the setpoint) to read the real one.
 
 ## Compatibility
@@ -84,7 +85,7 @@ Add the component to your ESPHome config:
 
 ```yaml
 external_components:
-  - source: github://iago-veiga/esphome-haverland@v0.2.4
+  - source: github://iago-veiga/esphome-haverland@v0.2.5
     components: [haverland]
 
 esp32:

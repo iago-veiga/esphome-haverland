@@ -22,6 +22,7 @@ static constexpr uint32_t GOAL_TIMEOUT_MS = 90000;
 static constexpr uint16_t GOAL_MAX_PRESSES = 100;
 static constexpr uint32_t NO_SCAN_MS = 300;         // no D1 edges = no mains
 static constexpr uint32_t RESTORE_DELAY_MS = 3000;  // after mains returns, before restoring
+static constexpr uint32_t RESTORE_DECIDE_MS = 15000; // longest wait for a known panel state
 static constexpr uint32_t PROG_LONG_MS = 2100;      // PROG held this long opens the menu
 static constexpr uint32_t NOISE_GAP_US = 5000;      // D1 edges closer than this are noise
 static constexpr uint32_t NOISE_BURST = 20;         // noise edges in a row that mute D1
@@ -620,10 +621,19 @@ void HaverlandClimate::step_goal_() {
     return;
 
   // After a power cut the board comes back in standby: put back the last known state.
+  // The ESP also starts as if mains had just returned, but when only the ESP restarted (an OTA,
+  // a crash) the board kept running: then there is nothing to put back, and doing it would undo
+  // what was changed on the panel while the ESP was starting.
   if (this->pending_restore_ && !this->no_power_ && now - this->power_back_ms_ > RESTORE_DELAY_MS) {
+    const bool board_reset = this->panel_ == Panel::STANDBY || this->panel_ == Panel::FIRST_START;
+    if (!board_reset && (this->panel_ == Panel::UNKNOWN || this->panel_ == Panel::NO_POWER) &&
+        now - this->power_back_ms_ < RESTORE_DECIDE_MS)
+      return;  // the panel state is not known yet
     this->pending_restore_ = false;
     auto mode = static_cast<climate::ClimateMode>(this->persisted_.mode);
-    if (mode != climate::CLIMATE_MODE_OFF) {
+    if (!board_reset) {
+      ESP_LOGI(TAG, "Board already running (panel %s): nothing to restore", this->panel_name_());
+    } else if (mode != climate::CLIMATE_MODE_OFF) {
       ESP_LOGI(TAG, "Mains is back: restoring mode %s", LOG_STR_ARG(climate::climate_mode_to_string(mode)));
       this->goal_mode_ = mode;
       this->goal_setpoint_ = mode == climate::CLIMATE_MODE_HEAT ? this->persisted_.setpoint : NAN;

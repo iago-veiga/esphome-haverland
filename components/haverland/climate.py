@@ -2,6 +2,11 @@ from esphome import automation
 import esphome.codegen as cg
 from esphome.components import binary_sensor, climate, sensor, switch, text_sensor
 from esphome.components.esp32 import VARIANT_ESP32S3, only_on_variant
+
+try:  # ESPHome 2025.x and later trim unused ESP-IDF components
+    from esphome.components.esp32 import include_builtin_idf_component
+except ImportError:  # older ESPHome builds every component
+    include_builtin_idf_component = None
 import esphome.config_validation as cv
 from esphome.const import (
     CONF_DURATION,
@@ -181,6 +186,11 @@ CONFIG_SCHEMA = cv.All(
 
 
 async def to_code(config):
+    # The key presses are timed with a gptimer (driver/gptimer.h). ESP-IDF 6
+    # (ESPHome 2026.12) leaves esp_driver_gptimer out unless a component asks.
+    if include_builtin_idf_component is not None:
+        include_builtin_idf_component("esp_driver_gptimer")
+
     var = await climate.new_climate(config)
     await cg.register_component(var, config)
 

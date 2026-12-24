@@ -16,6 +16,7 @@
 
 #include <driver/gpio.h>
 #include <driver/gptimer.h>
+#include <esp_timer.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/queue.h>
 
@@ -126,6 +127,8 @@ class HaverlandClimate : public climate::Climate, public Component, public marsa
   static void d1_isr_(void *arg);
   static bool alarm_isr_(gptimer_handle_t timer, const gptimer_alarm_event_data_t *edata, void *arg);
 
+  static void release_key_(void *arg);
+
   void publish_climate_();
   float current_temperature_() const;
   void publish_light_switches_();
@@ -169,6 +172,11 @@ class HaverlandClimate : public climate::Climate, public Component, public marsa
   RawFrame cur_{};
   uint32_t frames_ok_{0};
   uint32_t frames_bad_{0};
+
+  // Pressing. A one-shot timer releases the key: if loop() is held up with a key down, the board
+  // would repeat it, or take it for a long press.
+  esp_timer_handle_t release_timer_{nullptr};
+  std::atomic<int> pressed_{-1};  // marsan::Key, -1 = none
 
   // Deciding
   marsan::Controller controller_{this};

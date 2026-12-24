@@ -135,6 +135,14 @@ void HaverlandClimate::setup() {
   gpio_config(&out);
   for (auto g : this->key_gpio_)
     gpio_set_level(g, 0);
+  esp_timer_create_args_t args{};
+  args.callback = &HaverlandClimate::release_key_;
+  args.arg = this;
+  args.name = "haverland_key";
+  if (esp_timer_create(&args, &this->release_timer_) != ESP_OK) {
+    this->release_timer_ = nullptr;
+    ESP_LOGW(TAG, "Could not create the key release timer: keys are released from the main loop");
+  }
 
   // Own version so it does not clash with the restore preference of the Climate class.
   this->pref_ = this->make_entity_preference<Persisted>(0x48415645);  // 'HAVE'
@@ -403,9 +411,28 @@ void HaverlandClimate::press_key(const std::string &name, uint32_t ms) {
 // ---------------------------------------------------------------------------------------------
 // What the controller asks for (marsan::Host)
 // ---------------------------------------------------------------------------------------------
-void HaverlandClimate::key_down(marsan::Key key, uint32_t ms) { gpio_set_level(this->key_gpio_[key], 1); }
+void HaverlandClimate::key_down(marsan::Key key, uint32_t ms) {
+  this->pressed_.store(key);
+  gpio_set_level(this->key_gpio_[key], 1);
+  if (this->release_timer_ != nullptr)
+    esp_timer_start_once(this->release_timer_, ms * 1000ULL);
+}
 
-void HaverlandClimate::key_up(marsan::Key key) { gpio_set_level(this->key_gpio_[key], 0); }
+// From the timer task.
+void HaverlandClimate::release_key_(void *arg) {
+  auto *self = static_cast<HaverlandClimate *>(arg);
+  const int key = self->pressed_.load();
+  if (key >= 0)
+    gpio_set_level(self->key_gpio_[key], 0);
+}
+
+// The controller has seen that the time is up. The timer has normally released the key by now.
+void HaverlandClimate::key_up(marsan::Key key) {
+  if (this->release_timer_ != nullptr)
+    esp_timer_stop(this->release_timer_);  // an error if it has already fired, which is fine
+  gpio_set_level(this->key_gpio_[key], 0);
+  this->pressed_.store(-1);
+}
 
 void HaverlandClimate::save(const marsan::Saved &saved) {
   const Persisted p{static_cast<uint8_t>(saved.mode), saved.setpoint};

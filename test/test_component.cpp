@@ -57,7 +57,9 @@ struct Esp {
   }
   void start(esp_reset_reason_t reason) {
     const auto nvs = sim.nvs;  // the only thing that survives
+    const int64_t before = sim.us;
     sim = Sim();
+    board.move_clock(sim.us - before);
     sim.nvs = nvs;
     sim.reset_reason = reason;
     sim.log = [this](char level, const char *msg) {
@@ -87,8 +89,11 @@ struct Esp {
     c->setup();
   }
 
-  int slot = 0;
+  int slot = 0, frames = 0;
+  uint32_t dead_port = 0;  // the lines without mains
   uint32_t port() const {
+    if (!board.mains)
+      return dead_port;
     const PinMap pins;
     const Frame f = board.frame();
     const uint8_t bus[5] = {f.dig[0], f.d5, f.dig[3], f.dig[2], f.dig[1]};
@@ -133,6 +138,7 @@ struct Esp {
         t.callback(t.arg);
       }
     }
+    slot = frames++ % 5;  // the loop does not go with the frames
     if (!blocked)
       c->loop();
   }
@@ -312,19 +318,21 @@ TEST(muted_off, "Turned off by hand with D1 muted, and then off from Home Assist
 }
 
 TEST(blocked_start, "An order after a hand, and both before the loop sees that mains is back") {
-  Esp e;
-  e.run(20);
-  e.board.power_cut();
-  e.run(1);
-  e.board.mains = true;
-  e.frame();  // the first edge of D1, not a frame yet
-  e.blocked = true;
-  e.run(0.3);
-  e.hand(KEY_POWER);
-  e.set(23.0f);
-  e.blocked = false;
-  e.run(30);
-  CHECK(e.board.on && e.board.manual && e.board.setpoint == 23.0f);
+  for (double before = 0.2; before < 1.2; before += 0.1) {
+    Esp e;
+    e.run(20);
+    e.board.power_cut();
+    e.run(1);
+    e.board.mains = true;
+    e.frame();  // the first edge of D1, not a frame yet
+    e.blocked = true;
+    e.run(before);
+    e.hand(KEY_POWER);
+    e.set(23.0f);
+    e.blocked = false;
+    e.run(30);
+    CHECK(e.board.on && e.board.manual && e.board.setpoint == 23.0f);
+  }
 }
 
 TEST(cut_blocked, "A whole power cut of the board with the loop held up") {
@@ -517,7 +525,7 @@ TEST(last_word, "After the loop held up, noise, power cuts and restarts, the las
       e.set(sp);
     else
       e.set(m);
-    if (m == climate::CLIMATE_MODE_OFF && !e.board.on)
+    if (m == climate::CLIMATE_MODE_OFF && !e.board.on && std::count(e.board.esp, e.board.esp + KEY_COUNT, true) == 0)
       CHECK(!e.run_until(5, [&e] { return e.board.on; }));  // not even for a moment
     e.run(60);
     CHECK(e.board.on == (m != climate::CLIMATE_MODE_OFF) && !e.board.menu && e.c->mode == m);
@@ -529,6 +537,146 @@ TEST(last_word, "After the loop held up, noise, power cuts and restarts, the las
       std::printf("  seed %u\n", seed);
       break;
     }
+  }
+}
+
+TEST(short_cut, "A power cut too short to notice, I/O by hand, and program from Home Assistant") {
+  for (double before = 10; before < 11; before += 0.1) {
+    Esp e;
+    e.board.on = true;
+    e.board.manual = false;
+    e.run(before);
+    e.board.power_cut();
+    e.run(0.1);
+    e.board.mains = true;
+    e.hand(KEY_POWER);
+    CHECK(e.board.first);
+    e.set(climate::CLIMATE_MODE_AUTO);
+    e.run(20);
+    CHECK(e.board.on && !e.board.manual);
+  }
+}
+
+TEST(d1_lost, "D1 lost for a while: what happens to the radiator meanwhile is not a power cut") {
+  for (const bool light : {true, false}) {
+    for (double before = 0; before < 3; before += 0.45) {
+      Esp e;
+      e.run(20);
+      e.light.turn(light);
+      e.set(21.0f);
+      e.run(20);
+      CHECK(e.board.on && e.board.light == light);
+      sim.d1_enabled = false;
+      e.run(before);
+      e.hand(KEY_POWER);
+      e.run(0.5);
+      CHECK(!e.board.on);
+      sim.d1_enabled = true;
+      CHECK(!e.run_until(20, [&e] { return e.board.on; }));
+      CHECK(sim.nvs.at(0x48415645)[0] == climate::CLIMATE_MODE_OFF);
+    }
+  }
+  // With the menu being opened by the ESP, on the way to the program.
+  for (double before = 0.2; before < 2.2; before += 0.2) {
+    Esp e;
+    e.board.on = true;
+    e.run(20);
+    e.set(climate::CLIMATE_MODE_AUTO);
+    e.run(before);
+    sim.d1_enabled = false;
+    e.run(0.4);
+    sim.d1_enabled = true;
+    e.run(20);
+    CHECK(e.board.on && !e.board.manual && !e.board.menu);
+  }
+  // Without anyone touching it, at any moment of an order.
+  for (double before = 0; before < 4; before += 0.3) {
+    Esp e;
+    e.run(20);
+    e.set(24.0f);
+    e.run(before);
+    sim.d1_enabled = false;
+    e.run(1);
+    sim.d1_enabled = true;
+    e.run(20);
+    CHECK(e.board.on && e.board.setpoint == 24.0f);
+  }
+}
+
+TEST(lost_hand, "A hand while no frame is read, and then an order: the order is obeyed") {
+  // The loop held up since the ESP started: the queue only has what the panel showed then. With D1
+  // muted after a burst of noise, it takes even longer to know. Pr:Hd may be in its dark phase.
+  for (double before = 0.8; before < 2; before += 0.05) {
+    Esp e;
+    e.board.power_cut();
+    e.board.mains = true;
+    e.start(ESP_RST_INT_WDT);
+    e.blocked = true;
+    e.run(before);
+    for (int i = 0; i < 30; i++)
+      sim.us += 50, e.edge();
+    e.hand(KEY_POWER);
+    CHECK(e.board.first);
+    e.run(1);
+    e.set(climate::CLIMATE_MODE_AUTO);
+    e.blocked = false;
+    e.run(30);
+    CHECK(e.board.on && !e.board.manual && e.c->mode == climate::CLIMATE_MODE_AUTO);
+  }
+  // D1 muted, on the way to another setpoint.
+  Esp e;
+  e.board.on = true;
+  e.run(20);
+  e.set(21.0f);
+  CHECK(e.run_until(3, [&e] { return e.board.setpoint == 21.0f && !e.board.esp[KEY_DOWN]; }));
+  e.run(0.15);
+  for (int i = 0; i < 30; i++)
+    sim.us += 50, e.edge();
+  CHECK(!sim.d1_enabled);
+  e.blocked = true;
+  e.hand(KEY_DOWN);
+  CHECK(e.board.setpoint == 20.5f);
+  e.set(23.5f);
+  e.blocked = false;
+  e.run(20);
+  CHECK(e.board.setpoint == 23.5f);
+}
+
+TEST(board_cut, "The board loses its mains and the ESP does not: the radiator is turned on again") {
+  for (const bool light : {true, false}) {
+    for (double cut = 0.35; cut < 3; cut += 0.4) {
+      Esp e;
+      e.dead_port = light ? 0 : 0xFF0;  // some may stay high for a while, but still
+      e.run(20);
+      e.light.turn(light);
+      e.set(21.0f);
+      e.run(20);
+      e.board.power_cut();
+      e.run(cut);
+      e.board.mains = true;
+      e.run(20);
+      CHECK(e.board.on && e.board.setpoint == 21.0f && e.board.light == light);
+    }
+  }
+}
+
+TEST(lost_frames, "Turned off by hand while the queue is full, and off from Home Assistant on its way") {
+  for (double before = 0.6; before < 0.9; before += 0.0125) {
+    Esp e;
+    e.board.on = true;
+    e.run(20);
+    e.set(climate::CLIMATE_MODE_OFF);
+    CHECK(e.run_until(1, [] { return sim.nvs.at(0x48415645)[0] == climate::CLIMATE_MODE_OFF; }));
+    CHECK(!e.board.esp[KEY_POWER]);
+    e.blocked = true;
+    e.run(before);
+    e.board.hand[KEY_POWER] = true;
+    e.run(0.0625);
+    e.board.hand[KEY_POWER] = false;
+    e.frame();
+    CHECK(!e.board.on);
+    e.blocked = false;
+    CHECK(!e.run_until(5, [&e] { return e.board.on; }));
   }
 }
 

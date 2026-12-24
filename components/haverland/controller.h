@@ -105,9 +105,11 @@ class Controller {
 
   // A frame read from the panel, in order, and when it was read.
   void feed(const Frame &f, Ms at);
+  // Some frames were lost after the last one fed: it does not say what the panel shows now.
+  void missed_frames() { this->missed_ = true; }
   // After feeding the frames read since the last call, or with none. scanning: the display is
-  // being refreshed (the board has mains).
-  void tick(Ms now, bool scanning);
+  // being refreshed. If it is not, dead: nothing has said since then that the board has mains.
+  void tick(Ms now, bool scanning, bool dead = true);
 
   // Requests. set: null what the caller did not ask for.
   void set(const Mode *mode, const float *setpoint, Ms now);
@@ -131,21 +133,19 @@ class Controller {
 
  protected:
   void on_stable_frame_(Ms now);
-  void on_hand_(Panel prev, bool setpoint_touched, Ms now);
-  void on_goal_change_(Panel prev, Ms prev_ms, float prev_setpoint, Ms now);
+  void on_hand_(Panel prev, bool setpoint_touched, Ms since, Ms now);
+  void on_goal_change_(Panel prev, float prev_setpoint, Ms since, Ms now);
   void scan_back_(Ms now);
   Panel classify_(const Frame &f) const;
   Mode observed_mode_() const;
-  // What a key press of the ESP should change on the panel.
-  enum class Expect : uint8_t { NOTHING, LIGHT_ON, LIGHT_OFF, SETPOINT };
-  bool caused_by_esp_(Ms now);
+  bool caused_by_esp_(Panel prev, float prev_setpoint, Ms now);
   bool reading_is_current_(Ms now) const;
   void step_(Ms now);
   void decide_after_start_(Ms now);
   void start_goal_(Mode mode, float setpoint, Ms now, uint8_t tries = 1);
   void finish_goal_(const char *why, Ms now, uint8_t tries = 0);
   bool step_light_(Ms now);
-  void press_(Key key, Expect expect = Expect::NOTHING, uint32_t ms = 150);
+  void press_(Key key, uint32_t ms = 150);
   void press_for_goal_(Key key, Ms now, uint32_t ms = 150);
   bool given_up_() const { return this->saved_.goal_tries == GOAL_GIVEN_UP; }
   bool adopt_panel_();
@@ -153,6 +153,8 @@ class Controller {
   void store_(Ms now, Ms delay);
   bool sync_(Ms now);
   void log_(LogLevel level, const char *fmt, ...) __attribute__((format(printf, 3, 4)));
+
+  static constexpr Ms FRESH_MS = 100;  // older than this, a reading does not say what the panel shows
 
   Host *host_;
 
@@ -167,8 +169,12 @@ class Controller {
   bool trace_{false};
   bool fresh_frames_{false};  // frames fed since the last tick
   Ms reading_ms_{0};          // when the last frame was read
-  Panel panel_{Panel::UNKNOWN};
-  Ms panel_ms_{0};  // since when
+  bool missed_{false};        // and some have been lost since then
+  Ms gap_ms_{-1};             // the last frame before a gap, until the panel is known again; -1 = none
+  Panel panel_{Panel::UNKNOWN};  // the last one known
+  bool panel_known_{false};      // it is what the last stable frame shows
+  Ms unknown_ms_{0};             // since when it is not
+  Ms turned_on_ms_{0};
   Mode last_on_mode_{Mode::HEAT};
   float temperature_{NAN};
   Ms temperature_ms_{0};           // when the panel last showed the temperature
@@ -185,6 +191,9 @@ class Controller {
   Ms power_back_ms_{0};
   bool starting_{false};    // the scan is back: decide whether there is something to restore
   bool power_lost_{false};  // the board has been without mains since the last decision
+  bool had_scan_{false};    // since the ESP started
+  bool dead_{true};         // while there was no scan, nothing said that the board had mains
+  Ms scan_lost_ms_{0};
 
   // Pending goal (from Home Assistant or after a power cut)
   bool goal_active_{false};
@@ -212,9 +221,9 @@ class Controller {
   // Display light. The wanted state (saved_.light) follows the switch and the hand: if someone
   // turns the light on or off on the panel, that becomes the wanted state. After its own
   // presses (a goal, a peek) the ESP puts the light back as wanted.
-  Expect expect_{Expect::NOTHING};  // still to come, from the last press of the ESP
-  bool auto_press_{false};          // the key being pressed was pressed by the ESP itself
-  Ms auto_release_ms_{0};           // when the ESP last released a key of its own
+  bool effect_pending_{false};  // the panel has not changed yet after the last press of the ESP
+  bool auto_press_{false};      // the key being pressed was pressed by the ESP itself
+  Ms auto_release_ms_{0};       // when the ESP last released a key of its own
   Ms hand_ms_{0};              // when someone last used the panel by hand
   uint8_t light_tries_{0};     // presses without the light changing; gives up at 3
   uint8_t setpoint_tries_{0};  // presses of up to read an unknown setpoint; gives up at 3

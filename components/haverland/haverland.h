@@ -171,6 +171,9 @@ class HaverlandClimate : public climate::Climate, public Component, public marsa
   std::atomic<uint32_t> bad_period_{0};
   std::atomic<uint32_t> max_gap_us_{0};  // longest gap between D1 edges since last logged
   std::atomic<bool> cut_{false};         // a gap as long as a power cut, maybe with loop() held up
+  std::atomic<bool> overflow_{false};    // frames lost because the queue was full
+  uint32_t port_{0};                     // the lines, as loop() last saw them
+  uint32_t rises_{0};                    // times it has seen a segment line go up since D1 is missing
   // Noise on D1: edges closer than a frame can be. A burst disables the interrupt for a while
   // instead of starving the CPU (interrupt watchdog).
   std::atomic<uint32_t> noise_edges_{0};

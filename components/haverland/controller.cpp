@@ -12,7 +12,6 @@ constexpr uint16_t GOAL_MAX_PRESSES = 100;
 constexpr Ms BOOT_SCAN_MS = 2000;        // after the ESP starts, before saying there is no scan
 constexpr Ms RESTORE_DELAY_MS = 3000;    // after mains returns, before restoring
 constexpr Ms STABLE_MS = Tracker::STABLE_FRAMES * FRAME_US / 1000;  // from a change to its reading
-constexpr Ms FRESH_MS = 100;             // older than this, a reading does not say what the panel shows
 constexpr uint8_t GOAL_MAX_TRIES = 3;    // times a goal is started, if the ESP keeps restarting
 constexpr Ms SAVE_DELAY_MS = 5000;       // changes made on the panel: several presses are one write
 // Turned off by hand: sooner, so a power cut does not turn it on. Not at once: a mains flicker
@@ -25,6 +24,7 @@ constexpr Ms GOAL_SAVE_RETRY_MS = 1000;
 constexpr uint8_t ON_FRAMES = 3;         // LEDs or relay on for this many: the radiator is on
 constexpr uint32_t PROG_LONG_MS = 2100;  // PROG held this long opens the menu
 constexpr Ms HAND_OFF_MS = 1000;         // off for this long during a goal: someone turned it off
+constexpr Ms TURN_ON_MS = 1000;          // after turning on, the board may show other states first
 constexpr Ms SETTLE_MS = 2000;           // after the ESP's own press, before trusting the panel
 constexpr Ms HAND_IDLE_MS = 15000;       // after someone uses the panel, before fixing the light
 constexpr Ms PEEK_MAX_MS = 6000;         // longest the light stays on for a peek
@@ -62,18 +62,22 @@ void Controller::feed(const Frame &f, Ms at) {
   if (this->no_power_)
     this->scan_back_(at);
   this->fresh_frames_ = true;
+  if (at - this->reading_ms_ > 2 * FRAME_US / 1000 && this->gap_ms_ < 0)
+    this->gap_ms_ = this->reading_ms_;
   this->reading_ms_ = at;
+  this->missed_ = false;
   if (at > this->goal_ms_ && this->goal_frames_ < Tracker::STABLE_FRAMES)
     this->goal_frames_++;
   // The radiator is on, without waiting for the whole display to settle: someone may turn it off
   // before that. After I/O pressed by the ESP to turn it off, it is still the state from before.
+  // And what the board shows as mains comes back does not mean that it is on.
   if (!f.relay && f.status == 0)
     this->on_frames_ = 0;
   else if (this->on_frames_ < ON_FRAMES)
     this->on_frames_++;
   if (this->on_frames_ == ON_FRAMES) {
     this->on_ms_ = at;
-    if (at > this->goal_ms_ && (!this->power_pending_ || !running(this->panel_)))
+    if (at > this->goal_ms_ && !this->starting_ && (!this->power_pending_ || !running(this->panel_)))
       this->goal_seen_on_ = true;
   }
   // The heat-demand dot blinks, and the tracker takes a couple of cycles to notice when it
@@ -91,9 +95,11 @@ void Controller::feed(const Frame &f, Ms at) {
   }
   if (this->tracker_.feed(f))
     this->on_stable_frame_(at);
+  if (this->tracker_.settled())
+    this->gap_ms_ = -1;
 }
 
-void Controller::tick(Ms now, bool scanning) {
+void Controller::tick(Ms now, bool scanning, bool dead) {
   if (this->key_down_ && now >= this->release_ms_) {
     this->host_->key_up(this->key_);
     this->key_down_ = false;
@@ -118,22 +124,18 @@ void Controller::tick(Ms now, bool scanning) {
     this->host_->changed();
   }
 
-  // No scan = no mains. When it returns, the board starts in standby.
+  // No scan: no mains or, if the board is not dead, a problem with the reading (the D1 wire).
   if (this->started_ms_ < 0)
     this->started_ms_ = now;
   const bool never_scanned = this->panel_ == Panel::UNKNOWN && now - this->started_ms_ >= BOOT_SCAN_MS;
   if (!scanning && (!this->no_power_ || never_scanned)) {
-    this->log_(LogLevel::WARN, "No display scan: the board has no mains");
-    // A goal in progress is over; as it is still saved, it is dealt with when mains returns. If
-    // there has been no scan since the ESP started, why it started still counts (begin()).
-    if (!this->no_power_) {
-      this->goal_active_ = false;
-      this->power_lost_ = true;
-    }
+    this->log_(LogLevel::WARN, "No display scan: the board has no mains, or the D1 wire is loose");
     this->no_power_ = true;
+    this->scan_lost_ms_ = now;
     this->starting_ = false;
     this->power_pending_ = false;
     this->panel_ = Panel::NO_POWER;
+    this->panel_known_ = false;
     this->tracker_.reset();
     this->relay_ = this->demand_ = false;
     this->dot_frames_ = this->on_frames_ = 0;
@@ -145,6 +147,8 @@ void Controller::tick(Ms now, bool scanning) {
     this->peek_active_ = false;
     this->host_->changed();
   }
+  if (!scanning)
+    this->dead_ = dead;
 
   // The panel reading goes stale while the radiator is off: drop it after the timeout.
   if (!std::isnan(this->temperature_) && this->temperature_timeout_ms_ != 0 &&
@@ -164,6 +168,17 @@ void Controller::tick(Ms now, bool scanning) {
 // With the first valid frame: an edge on D1 may be noise.
 void Controller::scan_back_(Ms now) {
   this->log_(LogLevel::INFO, "Display scan detected: the board has mains");
+  // Without mains, the board comes back in standby: a goal that was in progress is over and, as it
+  // is still saved, it is dealt with now. If this is the first scan since the ESP started, why it
+  // started is what counts (begin()).
+  if (this->had_scan_ && this->dead_) {
+    this->power_lost_ = true;
+    if (this->goal_ms_ <= this->scan_lost_ms_)
+      this->goal_active_ = false;
+  } else if (this->had_scan_) {
+    this->log_(LogLevel::WARN, "The board was running without display scan: check the D1 wire");
+  }
+  this->had_scan_ = true;
   this->no_power_ = false;
   this->power_back_ms_ = now;
   this->starting_ = true;
@@ -194,12 +209,19 @@ void Controller::on_stable_frame_(Ms now) {
     this->log_(LogLevel::INFO, "frame: %s", describe(f, this->tracker_.blinkMask()).c_str());
 
   const Panel prev = this->panel_;
-  const Ms prev_ms = this->panel_ms_;
-  const bool prev_setpoint_shown = this->setpoint_shown_;
-  const float prev_setpoint = this->setpoint_;
+  const float prev_setpoint = this->setpoint_shown_ ? this->setpoint_ : NAN;
+  // When it changed. If some frames could not be read, maybe since the last one that could. And the
+  // dark phase of Pr:Hd does not say what the panel shows, but it is not what it was: no key is
+  // pressed until it is known.
+  Ms since = this->panel_known_ ? now : this->unknown_ms_;
+  if (this->gap_ms_ >= 0 && this->gap_ms_ < since)
+    since = this->gap_ms_;
   const Panel p = this->classify_(f);
   if (p != Panel::UNKNOWN)
     this->panel_ = p;
+  else if (this->panel_known_)
+    this->unknown_ms_ = since;
+  this->panel_known_ = p != Panel::UNKNOWN;
 
   float v;
   this->shows_temperature_ = marsan::temperature(f, v);
@@ -216,8 +238,9 @@ void Controller::on_stable_frame_(Ms now) {
   this->display_text_ = text(f);
 
   if (this->panel_ != prev) {
-    this->panel_ms_ = now;
     this->power_pending_ = false;
+    if (running(this->panel_) && !running(prev))
+      this->turned_on_ms_ = now;
   }
 
   // Someone using the panel: a new state, or the setpoint shown or changed with up/down. The
@@ -225,13 +248,12 @@ void Controller::on_stable_frame_(Ms now) {
   // what the board shows until it reaches standby.
   const bool known_before = prev != Panel::UNKNOWN && prev != Panel::NO_POWER &&
                             (!this->power_lost_ || prev == Panel::STANDBY || prev == Panel::FIRST_START);
-  const bool setpoint_touched =
-      this->setpoint_shown_ && (!prev_setpoint_shown || this->setpoint_ != prev_setpoint);
-  if (known_before && (this->panel_ != prev || setpoint_touched)) {
+  const bool setpoint_touched = this->setpoint_shown_ && this->setpoint_ != prev_setpoint;  // or it was not shown
+  if (known_before && (this->panel_ != prev || setpoint_touched) && !this->caused_by_esp_(prev, prev_setpoint, now)) {
     if (this->goal_active_ && !this->starting_)
-      this->on_goal_change_(prev, prev_ms, prev_setpoint_shown ? prev_setpoint : NAN, now);
-    else if (!this->caused_by_esp_(now))
-      this->on_hand_(prev, setpoint_touched, now);
+      this->on_goal_change_(prev, prev_setpoint, since, now);
+    else
+      this->on_hand_(prev, setpoint_touched, since, now);
   }
 
   const Mode m = this->observed_mode_();
@@ -241,9 +263,51 @@ void Controller::on_stable_frame_(Ms now) {
   this->host_->changed();
 }
 
+// Whether the panel change just seen is what the last key press of the ESP does. Only the first
+// one: if the light the ESP has just turned off is on again, someone wants it on; and if the
+// setpoint goes on after the ESP's step, someone is changing it. prev_setpoint: NAN if it was not
+// on the display.
+bool Controller::caused_by_esp_(Panel prev, float prev_setpoint, Ms now) {
+  if (!this->key_down_ && now - this->auto_release_ms_ >= SETTLE_MS)
+    this->effect_pending_ = false;  // too late
+  if (!this->effect_pending_)
+    return false;
+  const Panel p = this->panel_;
+  bool own = false;
+  switch (this->key_) {
+    case KEY_POWER:
+      own = p != prev && !(running(p) && running(prev));
+      break;
+    case KEY_OK:
+      own = prev == Panel::FIRST_START;
+      break;
+    case KEY_PROG:
+      own = p != prev && (p == Panel::MENU || prev == Panel::MENU);
+      break;
+    case KEY_MANUAL:
+      own = p != prev && lit(p) && lit(prev);
+      break;
+    case KEY_LEFT:
+      own = p != prev && (p == Panel::DISPLAY_OFF ? lit(prev) : prev == Panel::DISPLAY_OFF && lit(p));
+      break;
+    case KEY_UP:
+    case KEY_DOWN:  // the first press turns the light on, or only shows the setpoint
+      if (p != prev)
+        own = prev == Panel::DISPLAY_OFF && lit(p);
+      else
+        own = std::isnan(prev_setpoint) || (this->setpoint_ > prev_setpoint) == (this->key_ == KEY_UP);
+      break;
+    default:
+      break;
+  }
+  if (own)
+    this->effect_pending_ = false;
+  return own;
+}
+
 // Someone has used the panel, with no goal in progress. The ESP leaves the light alone for a
-// while, and turning it on or off there becomes the wanted state.
-void Controller::on_hand_(Panel prev, bool setpoint_touched, Ms now) {
+// while, and turning it on or off there becomes the wanted state. since: when the panel changed.
+void Controller::on_hand_(Panel prev, bool setpoint_touched, Ms since, Ms now) {
   this->hand_ms_ = now;
   this->light_tries_ = 0;
   this->peek_active_ = false;  // leave the light to them
@@ -258,7 +322,7 @@ void Controller::on_hand_(Panel prev, bool setpoint_touched, Ms now) {
     return;
   // More than the light: from now on, what the panel shows is what they want.
   if (this->starting_) {
-    if (this->goal_active_ && now - STABLE_MS <= this->goal_ms_)
+    if (this->goal_active_ && since - STABLE_MS <= this->goal_ms_)
       return;  // the order came later
     this->log_(LogLevel::INFO, "The panel has been changed by hand: nothing to restore");
     this->starting_ = this->power_lost_ = this->goal_active_ = false;
@@ -271,27 +335,27 @@ void Controller::on_hand_(Panel prev, bool setpoint_touched, Ms now) {
   }
 }
 
-// The panel has changed with a goal in progress. It is normally the ESP's own doing, but not all:
-// on the way to a goal it never turns the light off, moves the setpoint away from it, or leaves
-// manual for the program. (Turning the radiator off is in step_().) Its last key press may be from
-// before the goal, though. prev_setpoint: NAN if it was not on the display.
-void Controller::on_goal_change_(Panel prev, Ms prev_ms, float prev_setpoint, Ms now) {
+// The panel has changed with a goal in progress, and not because of the last key press of the ESP:
+// someone is using it, and that wins. (Turning the radiator off is in step_().)
+void Controller::on_goal_change_(Panel prev, float prev_setpoint, Ms since, Ms now) {
   if (this->goal_mode_ == Mode::OFF)
     return;
-  const auto pressed = [this](Key key) { return this->auto_press_ && this->key_ == key; };
-  if (lit(prev) && this->panel_ == Panel::DISPLAY_OFF) {
-    if (!pressed(KEY_LEFT))
-      this->saved_.light = false;  // once the goal is reached
+  if (now - this->turned_on_ms_ < TURN_ON_MS)
+    return;  // the board, on its way
+  const Panel p = this->panel_;
+  const bool light_on = prev == Panel::DISPLAY_OFF && lit(p);
+  if (light_on || (lit(prev) && p == Panel::DISPLAY_OFF)) {
+    this->saved_.light = light_on;  // once the goal is reached
     return;
   }
-  if (this->goal_mode_ != Mode::HEAT || now - STABLE_MS <= this->goal_ms_)
-    return;
-  const bool away = this->setpoint_shown_ && !std::isnan(prev_setpoint) && !std::isnan(this->goal_setpoint_) &&
-                    std::fabs(this->setpoint_ - this->goal_setpoint_) > std::fabs(prev_setpoint - this->goal_setpoint_) &&
-                    !pressed(this->setpoint_ > prev_setpoint ? KEY_UP : KEY_DOWN);
-  const bool to_program =
-      prev == Panel::MANUAL && this->panel_ == Panel::PROGRAM && now - prev_ms >= HAND_OFF_MS;
-  if (!away && !to_program)
+  if (since - STABLE_MS <= this->goal_ms_)
+    return;  // the order came later
+  const bool heat = this->goal_mode_ == Mode::HEAT;
+  const bool away = heat && this->setpoint_shown_ && !std::isnan(prev_setpoint) && !std::isnan(this->goal_setpoint_) &&
+                    std::fabs(this->setpoint_ - this->goal_setpoint_) > std::fabs(prev_setpoint - this->goal_setpoint_);
+  const bool other_mode = lit(prev) && p == (heat ? Panel::PROGRAM : Panel::MANUAL) && p != prev;
+  const bool menu = running(prev) && prev != Panel::MENU && p == Panel::MENU;
+  if (!away && !other_mode && !menu)
     return;
   this->hand_ms_ = now;
   this->adopt_panel_();
@@ -388,9 +452,10 @@ void Controller::start_goal_(Mode mode, float setpoint, Ms now, uint8_t tries) {
   this->goal_seen_on_ = false;
   this->goal_frames_ = 0;
   this->goal_saves_ = 0;
-  this->expect_ = Expect::NOTHING;
   this->saved_.goal_tries = tries;
-  this->store_(now, SAVE_GOAL_DELAY_MS);
+  // If the ESP has just pressed a key for another goal, it may be closing the relay: a restart now
+  // must not bring that goal back.
+  this->store_(now, this->key_down_ || now < this->next_action_ms_ ? 0 : SAVE_GOAL_DELAY_MS);
 }
 
 void Controller::finish_goal_(const char *why, Ms now, uint8_t tries) {
@@ -464,15 +529,14 @@ void Controller::press_for_goal_(Key key, Ms now, uint32_t ms) {
       this->next_action_ms_ = now + GOAL_SAVE_RETRY_MS;
     return;  // writing takes a while: look at the panel again
   }
-  this->press_(key, Expect::NOTHING, ms);
+  this->press_(key, ms);
 }
 
-void Controller::press_(Key key, Expect expect, uint32_t ms) {
+void Controller::press_(Key key, uint32_t ms) {
   this->log_(LogLevel::DEBUG, "Pressing %s (%u ms) on '%s'", key_name(key), (unsigned) ms, this->display_text_.c_str());
   // From when the key is really down: a long press cut short is another key.
   this->release_ms_ = this->host_->key_down(key, ms) + ms;
-  this->auto_press_ = true;
-  this->expect_ = expect;
+  this->auto_press_ = this->effect_pending_ = true;
   this->key_ = key;
   this->key_down_ = true;
   this->power_pending_ = key == KEY_POWER;
@@ -488,14 +552,15 @@ void Controller::press_key(Key key, uint32_t ms) {
   this->log_(LogLevel::INFO, "Manual key press: %s, %u ms, display '%s'", key_name(key), (unsigned) ms,
              this->display_text_.c_str());
   this->peek_active_ = false;
-  this->press_(key, Expect::NOTHING, ms);
-  this->auto_press_ = false;  // counts as a press by hand
+  this->press_(key, ms);
+  this->auto_press_ = this->effect_pending_ = false;  // counts as a press by hand
 }
 
 // Whether the panel shows right now what the last stable frame said. Without this, no key is
 // pressed: it could be the wrong one.
 bool Controller::reading_is_current_(Ms now) const {
-  return !this->no_power_ && this->tracker_.settled() && now - this->reading_ms_ <= FRESH_MS;
+  return !this->no_power_ && this->panel_known_ && !this->missed_ && this->tracker_.settled() &&
+         now - this->reading_ms_ <= FRESH_MS;
 }
 
 // The scan is back, because the ESP has started or because the board was without mains. Once the
@@ -631,31 +696,6 @@ void Controller::step_(Ms now) {
 // ---------------------------------------------------------------------------------------------
 // Display light and temperature peek
 // ---------------------------------------------------------------------------------------------
-// Whether the panel change just seen is the one the ESP was after with its last key press. Only
-// the first one: if the light the ESP has just turned off is on again, someone wants it on.
-bool Controller::caused_by_esp_(Ms now) {
-  if (!this->key_down_ && now - this->auto_release_ms_ >= SETTLE_MS)
-    this->expect_ = Expect::NOTHING;  // too late
-  switch (this->expect_) {
-    case Expect::LIGHT_ON:
-      if (!lit(this->panel_))
-        return false;
-      break;
-    case Expect::LIGHT_OFF:
-      if (this->panel_ != Panel::DISPLAY_OFF)
-        return false;
-      break;
-    case Expect::SETPOINT:
-      if (!this->setpoint_shown_)
-        return false;
-      break;
-    case Expect::NOTHING:
-      return false;
-  }
-  this->expect_ = Expect::NOTHING;
-  return true;
-}
-
 // One step towards the wanted light, when there is no goal. Returns true while busy.
 bool Controller::step_light_(Ms now) {
   const bool is_lit = lit(this->panel_);
@@ -702,7 +742,7 @@ bool Controller::step_light_(Ms now) {
     this->peek_active_ = true;
     this->peek_started_ms_ = now;
     this->peek_last_ms_ = now;
-    this->press_(KEY_LEFT, Expect::LIGHT_ON);
+    this->press_(KEY_LEFT);
     return true;
   }
 
@@ -712,7 +752,7 @@ bool Controller::step_light_(Ms now) {
   } else if (this->panel_ == Panel::MANUAL && this->setpoint_tries_ < LIGHT_MAX_TRIES) {
     this->setpoint_tries_++;
     this->log_(LogLevel::DEBUG, "Setpoint unknown: pressing up to show it");
-    this->press_(KEY_UP, Expect::SETPOINT);
+    this->press_(KEY_UP);
     return true;
   }
 
@@ -725,7 +765,7 @@ bool Controller::step_light_(Ms now) {
   if (++this->light_tries_ == LIGHT_MAX_TRIES)
     this->log_(LogLevel::WARN, "Display light: last try to turn it %s", this->saved_.light ? "on" : "off");
   this->log_(LogLevel::DEBUG, "Turning the display light %s", this->saved_.light ? "on" : "off");
-  this->press_(KEY_LEFT, this->saved_.light ? Expect::LIGHT_ON : Expect::LIGHT_OFF);
+  this->press_(KEY_LEFT);
   return true;
 }
 

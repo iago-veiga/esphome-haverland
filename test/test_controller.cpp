@@ -1229,6 +1229,156 @@ TEST(last_word, "After anything at all, the last order is obeyed, and off by han
   }
 }
 
+TEST(hand_after_step, "The setpoint moved on by hand after the last step of the ESP") {
+  for (double after = 0.15; after < 0.6; after += 0.05) {
+    Rig r;
+    r.board.on = true;
+    r.run(20);
+    r.set(22.5f);
+    CHECK(r.run_until(3, [&r] { return r.board.setpoint == 22.5f && !r.board.esp[KEY_UP]; }));
+    r.run(after);
+    r.hand(KEY_UP);
+    CHECK(r.board.setpoint == 23.0f);
+    r.run(10);
+    CHECK(r.board.setpoint == 23.0f && r.flash.setpoint == 23.0f);
+  }
+}
+
+TEST(hand_mode, "Back to program by hand right after the ESP goes to manual, and the other way") {
+  Rig r;
+  r.board.on = true;
+  r.board.manual = false;
+  r.run(20);
+  r.set(28.0f);
+  CHECK(r.run_until(2, [&r] { return r.board.manual && !r.board.esp[KEY_MANUAL]; }));
+  r.run(0.15);
+  r.hand(KEY_MANUAL);
+  CHECK(!r.board.manual);
+  r.run(30);
+  CHECK(!r.board.manual && r.flash.mode == Mode::AUTO);
+
+  r.set(20.0f);
+  r.run(20);
+  r.set(Mode::AUTO);
+  CHECK(r.run_until(5, [&r] { return !r.board.manual && !r.board.menu && !r.board.esp[KEY_PROG]; }));
+  r.run(0.15);
+  r.hand(KEY_MANUAL);
+  CHECK(r.board.manual);
+  r.run(30);
+  CHECK(r.board.manual && r.flash.mode == Mode::HEAT);
+}
+
+TEST(hand_menu, "The menu opened by hand during a goal: it is left open") {
+  Rig r;
+  r.board.on = true;
+  r.run(20);
+  r.set(28.0f);
+  r.run(1.2);
+  r.hand(KEY_PROG, 2.2);
+  CHECK(r.board.menu);
+  r.run(10);
+  CHECK(r.board.menu && !r.c->goal_active());
+}
+
+TEST(hand_light, "The light turned off and on by hand during a goal: it stays on") {
+  Rig r;
+  r.board.on = true;
+  r.run(20);
+  r.set(28.0f);
+  r.run(1.15);
+  r.hand(KEY_LEFT);
+  CHECK(!r.board.light);
+  r.hand(KEY_LEFT);
+  CHECK(r.board.light);
+  r.run(30);
+  CHECK(r.board.light && r.flash.light && r.board.setpoint == 28.0f);
+}
+
+TEST(slow_light, "The board takes a while to light the display after turning on: that is not a hand") {
+  for (double blank = 0.1; blank < 0.7; blank += 0.1) {
+    Rig r;
+    r.board.blank_on = blank;
+    r.run(20);
+    r.c->set_light(false, r.now());
+    r.set(24.0f);
+    r.run(30);
+    CHECK(r.board.on && r.board.setpoint == 24.0f && !r.board.light && !r.flash.light);
+  }
+}
+
+TEST(boot_leds, "LEDs lit as mains comes back, with an order waiting for it") {
+  Rig r;
+  r.board.power_cut();
+  r.run(5);
+  r.set(23.0f);
+  r.board.mains = true;
+  Frame boot;
+  boot.status = ST_MANUAL;
+  for (int i = 0; i < 12; i++) {
+    r.c->feed(boot, r.now());
+    r.us += FRAME_US;
+    r.c->tick(r.now(), true);
+  }
+  r.run(30);
+  CHECK(r.board.on && r.board.setpoint == 23.0f);
+}
+
+TEST(replaced_order, "Another order right after heat, and the relay restarts the ESP") {
+  for (int frames = 0; frames < 80; frames++) {
+    for (const Mode m : {Mode::OFF, Mode::AUTO}) {
+      Rig r;
+      r.run(20);
+      r.crash_on_relay(1);
+      r.set(28.0f);
+      for (int i = 0; i < frames && r.c; i++)
+        r.frame();
+      if (!r.c)
+        break;  // too late
+      r.set(m);
+      r.run(40);
+      CHECK(r.board.on == (m != Mode::OFF) && (!r.board.on || !r.board.manual) && r.flash.mode == m);
+    }
+  }
+}
+
+TEST(first_start_dark, "I/O by hand as the ESP is about to restore, with Pr:Hd in its dark phase") {
+  for (double cut = 2; cut < 3; cut += 0.2) {
+    for (double before = 2.5; before < 3.1; before += 0.05) {
+      Rig r;
+      r.run(20);
+      r.set(24.0f);
+      r.run(20);
+      r.power_cut(cut);
+      r.run(before);
+      if (r.c->goal_active())
+        break;  // restoring already
+      r.hand(KEY_POWER);
+      CHECK(r.board.first);
+      r.run(30);
+      CHECK(!r.board.on && r.flash.mode == Mode::OFF);
+    }
+  }
+}
+
+TEST(gap_dark, "An order after a hand that nobody read, with Pr:Hd in its dark phase") {
+  Rig r;
+  r.run(10);
+  r.board.power_cut();
+  r.run(5);
+  const Ms before = r.now();
+  while (r.us % 1000000 != 400000)  // the dark phase begins in 100 ms
+    r.us += 100;
+  r.us += 1000000;
+  r.set(Mode::AUTO);
+  for (int i = 0; i < 10; i++)
+    r.c->feed(r.board.frame(), before + i * 12);  // off: these were waiting
+  r.c->tick(r.now(), true);
+  r.board.mains = r.board.first = true;  // I/O by hand after them, and before the order
+  r.us += 100000;
+  r.run(30);
+  CHECK(r.board.on && !r.board.manual);
+}
+
 // Without arguments, every test; with a word, only those with it in the name, and their log. With
 // two numbers after it, the first seed and how many (the log, if it is only one).
 int main(int argc, char **argv) {

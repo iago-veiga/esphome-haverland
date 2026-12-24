@@ -15,11 +15,18 @@ struct Board {
   bool never_started = false;  // since the last power cut: the first I/O shows Pr:Hd
   bool dead_keys = false;
   float setpoint = 22, room = 18;
-  int64_t us = 0, setpoint_until = 0;
+  double blank_on = 0;  // seconds without digits after turning on
+  int64_t us = 0, setpoint_until = 0, blank_until = 0;
   bool esp[KEY_COUNT] = {}, hand[KEY_COUNT] = {}, was[KEY_COUNT] = {};
   int64_t since[KEY_COUNT] = {}, repeat_at[KEY_COUNT] = {};
   std::function<void()> on_relay_close;
 
+  // The clock of the test has been moved (it starts again with the ESP).
+  void move_clock(int64_t by) {
+    setpoint_until += by, blank_until += by;
+    for (int k = 0; k < KEY_COUNT; k++)
+      since[k] += since[k] < INT64_MAX / 4 ? by : 0, repeat_at[k] += by;
+  }
   void power_cut() {
     mains = on = menu = first = manual = relay = false;
     light = true;
@@ -34,12 +41,12 @@ struct Board {
       return;
     if (first) {
       if (k == KEY_OK)
-        first = never_started = false, on = true, manual = false;
+        first = never_started = false, on = true, manual = false, blank_until = us + (int64_t) (blank_on * 1e6);
       return;
     }
     if (!on) {
       if (k == KEY_POWER)
-        (never_started ? first : on) = true, light = true;
+        (never_started ? first : on) = true, light = true, blank_until = us + (int64_t) (blank_on * 1e6);
       return;
     }
     if (k == KEY_POWER) {
@@ -106,7 +113,7 @@ struct Board {
       text4(0x76, 0x5C, 0x50, 0x77);  // HorA
       return f;
     }
-    if (!light) {
+    if (!light || us < blank_until) {
       f.d5 = 0;
       return f;
     }

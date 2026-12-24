@@ -15,6 +15,7 @@ namespace esphome::haverland {
 static const char *const TAG = "haverland";
 
 static constexpr marsan::Ms NO_SCAN_MS = 300;        // no D1 edges = no mains
+static constexpr uint32_t MIN_RISES = 2;             // segment lines seen going up: the board is running
 static constexpr int QUEUE_FRAMES = 64;             // 0.8 s
 static constexpr uint32_t NOISE_GAP_US = 5000;      // D1 edges closer than this are noise
 static constexpr uint32_t NOISE_BURST = 20;         // noise edges in a row that mute D1
@@ -64,7 +65,8 @@ void HaverlandClimate::d1_isr_(void *arg) {
     uint64_t period = t0 - self->frame_t0_;
     if (period > marsan::FRAME_US - 500 && period < marsan::FRAME_US + 500) {
       self->cur_.at = now;
-      xQueueSendFromISR(self->queue_, &self->cur_, &woken);
+      if (xQueueSendFromISR(self->queue_, &self->cur_, &woken) != pdTRUE)
+        self->overflow_.store(true, std::memory_order_relaxed);
     } else {
       self->bad_period_.fetch_add(1, std::memory_order_relaxed);
     }
@@ -283,14 +285,27 @@ void HaverlandClimate::loop() {
     }
   }
 
+  const bool scanning = this->scanning_(now64);
+  // Whether the board is scanning although D1 does not come: the segment lines keep going up, while
+  // without mains they can only fall. If loop() has been held up there is no telling: dead.
+  const bool dead = this->rises_ < MIN_RISES;
+  const uint32_t port = REG_READ(GPIO_IN_REG);
+  uint32_t up = 0;
+  for (const uint8_t gpio : this->pins_.y)
+    up |= port & ~this->port_ & (1UL << gpio);
+  this->port_ = port;
+  if (now64 - this->edge_ms_ < 5 * marsan::FRAME_US / 1000)
+    this->rises_ = 0;
+  else if (up != 0)
+    this->rises_++;
+
   // Without mains, or if it went and came back since the last time, what is in the queue does not
   // count.
-  const bool scanning = this->scanning_(now64);
   const bool cut = this->cut_.exchange(false, std::memory_order_relaxed);
   if (!scanning || cut) {
     xQueueReset(this->queue_);
     if (scanning)
-      this->controller_.tick(now64, false);
+      this->controller_.tick(now64, false, dead);
   }
   // All of them, before deciding anything: the last ones are what the panel shows now.
   RawFrame r;
@@ -303,6 +318,8 @@ void HaverlandClimate::loop() {
     this->frames_ok_++;
     this->controller_.feed(f, r.at);
   }
+  if (this->overflow_.exchange(false, std::memory_order_relaxed))
+    this->controller_.missed_frames();
 
   const uint32_t noise = this->noise_edges_.load(std::memory_order_relaxed);
   if (noise != 0 && now - this->noise_logged_ms_ >= 10000) {
@@ -323,7 +340,7 @@ void HaverlandClimate::loop() {
              this->controller_.display_text().c_str());
   }
 
-  this->controller_.tick(now64, scanning);
+  this->controller_.tick(now64, scanning, dead);
 
   // The display text is published at most once per second (Pr:Hd blinks as a whole).
   const std::string &text = this->controller_.display_text();

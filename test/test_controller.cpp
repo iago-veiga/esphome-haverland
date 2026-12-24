@@ -454,19 +454,22 @@ TEST(goal_resumed, "The ESP restarts halfway through a goal: it is taken up agai
 TEST(goal_resumed_limit, "The ESP keeps restarting: the goal is not taken up forever") {
   Rig r;
   r.run(20);
-  r.set(Mode::AUTO);
-  for (int i = 0; i < 10; i++) {
-    r.run_until(20, [&r] { return r.c && r.c->goal_active() && r.board.esp[KEY_POWER]; });
+  r.set(20.0f);
+  r.run(20);
+  r.board.dead_keys = true;
+  r.set(23.0f);
+  for (int i = 0; i < 6; i++) {
+    r.run(10);
     r.crash(2);
-    r.board.on = false;  // as if the key had not worked
-    r.run(3);
   }
   r.run(20);
   const int presses = r.presses;
   CHECK(r.logged("Goal given up"));
   r.crash();
+  r.board.dead_keys = false;
   r.run(60);
-  CHECK(r.presses == presses && !r.c->goal_active() && r.flash.goal_tries == 0);
+  CHECK(r.presses <= presses + 1);  // only to read the setpoint
+  CHECK(r.board.setpoint == 20.0f && !r.c->goal_active() && r.flash.goal_tries == 0);
 }
 
 TEST(off_stays_off, "Turned off and the ESP restarts: it stays off") {
@@ -502,6 +505,48 @@ TEST(off_stays_off, "Turned off and the ESP restarts: it stays off") {
   r.power_cut(5);
   r.run(60);
   CHECK(!r.board.on && !r.board.first);
+}
+
+TEST(hand_off_wins, "Turned off by hand while the ESP was after a goal: it stays off") {
+  // With the ESP running.
+  Rig r;
+  r.run(20);
+  r.set(30.0f);
+  r.run(3);
+  CHECK(r.board.on && r.c->goal_active());
+  r.hand(KEY_POWER);
+  r.run(60);
+  CHECK(!r.board.on && !r.c->goal_active() && r.c->mode() == Mode::OFF);
+  r.power_cut(5);
+  r.run(60);
+  CHECK(!r.board.on && !r.board.first);
+
+  // While it restarts.
+  Rig q;
+  q.run(20);
+  q.crash_on_relay(1);
+  q.set(21.0f);
+  CHECK(q.run_until(10, [&q] { return q.crashes == 1; }));
+  q.run(3);
+  q.hand(KEY_POWER);
+  q.run(60);
+  CHECK(!q.board.on && q.c->mode() == Mode::OFF && !q.c->goal_active());
+}
+
+TEST(off_after_toggling, "Off, after someone turns it on and off several times in a row") {
+  for (int toggles = 3; toggles <= 6; toggles++) {
+    Rig r;
+    r.run(20);
+    for (int i = 0; i < toggles; i++) {
+      r.hand(KEY_POWER, 0.1);
+      r.run(0.25);
+    }
+    r.set(Mode::OFF);
+    if (!r.board.on)
+      CHECK(!r.run_until(5, [&r] { return r.board.on; }));  // not even for a moment
+    r.run(20);
+    CHECK(!r.board.on && r.c->mode() == Mode::OFF);
+  }
 }
 
 TEST(saved_without_changes, "The state found at start is saved, even if the display never changes") {

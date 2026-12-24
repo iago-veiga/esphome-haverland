@@ -17,6 +17,7 @@ constexpr uint8_t GOAL_MAX_TRIES = 3;    // times a goal is started, if the ESP 
 // write, and a mains flicker that resets the board and then the ESP is not taken for a hand.
 constexpr Ms SAVE_DELAY_MS = 5000;
 constexpr uint32_t PROG_LONG_MS = 2100;  // PROG held this long opens the menu
+constexpr Ms HAND_OFF_MS = 1000;         // off for this long during a goal: someone turned it off
 constexpr Ms SETTLE_MS = 2000;           // after the ESP's own press, before trusting the panel
 constexpr Ms HAND_IDLE_MS = 15000;       // after someone uses the panel, before fixing the light
 constexpr Ms PEEK_MAX_MS = 6000;         // longest the light stays on for a peek
@@ -30,6 +31,7 @@ constexpr uint8_t LIGHT_MAX_TRIES = 3;  // presses of the left key before giving
 
 bool same(float a, float b) { return (std::isnan(a) && std::isnan(b)) || a == b; }
 bool lit(Panel p) { return p == Panel::MANUAL || p == Panel::PROGRAM; }
+bool running(Panel p) { return lit(p) || p == Panel::DISPLAY_OFF || p == Panel::MENU; }
 }  // namespace
 
 const char *mode_name(Mode m) { return m == Mode::HEAT ? "HEAT" : m == Mode::AUTO ? "AUTO" : "OFF"; }
@@ -86,6 +88,7 @@ void Controller::tick(Ms now, bool scanning) {
     this->log_(LogLevel::WARN, "No display scan: the board has no mains");
     this->no_power_ = true;
     this->power_lost_ = true;
+    this->goal_seen_on_ = false;
     this->panel_ = Panel::NO_POWER;
     this->tracker_.reset();
     this->relay_ = this->demand_ = this->demand_dot_ = false;
@@ -168,6 +171,11 @@ void Controller::on_stable_frame_(Ms now) {
     this->demand_ = true;
   }
   this->display_text_ = text(f);
+
+  if (this->panel_ != prev)
+    this->panel_ms_ = now;
+  if (running(this->panel_))
+    this->goal_seen_on_ = true;
 
   // Someone using the panel by hand (a new panel state, or the setpoint shown by up/down).
   // Turning the light on or off there becomes the wanted state, and the ESP leaves the light
@@ -286,6 +294,7 @@ void Controller::start_goal_(Mode mode, float setpoint, Ms now, uint8_t tries) {
   this->goal_active_ = true;
   this->goal_started_ms_ = now;
   this->goal_presses_ = 0;
+  this->goal_seen_on_ = running(this->panel_);
   // In the flash before the first key press: turning on closes the relay, and the interference
   // can restart the ESP.
   this->saved_.goal_tries = tries;
@@ -358,7 +367,8 @@ void Controller::press_key(Key key, uint32_t ms, Ms now) {
 // After a power cut the board comes back in standby: put back the last known state. If only the
 // ESP restarted, the board kept running and what it shows is right, also when it is off: turning
 // it on then would undo what someone did on the panel. The exception is a goal the restart cut
-// short, which is taken up again.
+// short, which is taken up again; but not to turn it on. The ESP restarts when the relay closes,
+// so the radiator was already on: if it is off now, someone has turned it off meanwhile.
 void Controller::decide_after_start_(Ms now) {
   if (this->no_power_ || now - this->power_back_ms_ <= RESTORE_DELAY_MS)
     return;
@@ -378,6 +388,8 @@ void Controller::decide_after_start_(Ms now) {
       this->start_goal_(mode, this->saved_.setpoint, now);
       return;
     }
+  } else if (this->saved_.goal_tries != 0 && mode != Mode::OFF && this->panel_ == Panel::STANDBY) {
+    this->log_(LogLevel::INFO, "The ESP restarted halfway through a goal, but the radiator is off: it stays off");
   } else if (this->saved_.goal_tries >= GOAL_MAX_TRIES) {
     this->log_(LogLevel::WARN, "Goal given up: the ESP restarted %u times on the way", this->saved_.goal_tries);
     this->hold_persist_ = true;  // see step_()
@@ -429,6 +441,13 @@ void Controller::step_(Ms now) {
     case Panel::STANDBY:
       if (want_off)
         return this->finish_goal_("off");
+      // It was on. The only key that turns it off is I/O, and the ESP does not press it on the
+      // way to manual or program: someone has, and off it stays.
+      if (this->goal_seen_on_) {
+        if (now - this->panel_ms_ >= HAND_OFF_MS)
+          this->finish_goal_("turned off on the panel");
+        return;
+      }
       return this->press_(KEY_POWER, now);
     case Panel::MENU:
       return this->press_(KEY_PROG, now);  // leave the menu (leaves the board in program mode)

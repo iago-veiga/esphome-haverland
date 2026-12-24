@@ -151,6 +151,7 @@ class Controller {
   bool trace_{false};
   bool fresh_frames_{false};  // frames fed since the last tick
   Panel panel_{Panel::UNKNOWN};
+  Ms panel_ms_{0};  // since when
   Mode last_on_mode_{Mode::HEAT};
   float temperature_{NAN};
   Ms temperature_ms_{0};           // when the panel last showed the temperature
@@ -178,6 +179,7 @@ class Controller {
   float goal_setpoint_{NAN};
   Ms goal_started_ms_{0};
   uint16_t goal_presses_{0};
+  bool goal_seen_on_{false};  // the radiator has been on since the goal was set
   Ms next_action_ms_{0};
   bool key_down_{false};
   Key key_{KEY_OK};

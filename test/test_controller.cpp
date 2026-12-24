@@ -573,6 +573,60 @@ TEST(peek_hand, "Someone uses the panel during a peek: the light is left to them
   CHECK(!r.board.light);
 }
 
+TEST(no_scan, "The board has no mains when the ESP starts") {
+  Rig r(false);
+  r.board.mains = false;
+  r.start(false);
+  r.run(1);
+  CHECK(r.c->panel() == Panel::UNKNOWN);
+  r.run(5);
+  CHECK(r.c->panel() == Panel::NO_POWER && r.logged("no mains"));
+  r.board.mains = true;
+  r.run(20);
+  CHECK(r.c->panel() == Panel::STANDBY);
+}
+
+TEST(board_only_power_cut, "Only the board loses power: the setpoint seen before does not count") {
+  Rig r(false);
+  r.restore = false;
+  r.start(true);
+  r.run(20);
+  r.set(19.0f);
+  r.run(20);
+  r.board.power_cut();
+  r.run(5);
+  CHECK(r.c->panel() == Panel::NO_POWER && r.c->display_text().empty());
+  r.board.mains = true;
+  r.run(20);
+  CHECK(!r.board.on);
+  r.hand(KEY_POWER);
+  r.hand(KEY_OK);
+  r.hand(KEY_MANUAL);  // at the factory 22 °C
+  r.run(30);
+  CHECK(r.board.manual && r.c->target() == 22.0f);
+}
+
+TEST(press_key, "haverland.press_key: refused during a goal, and ends a peek") {
+  Rig r;
+  r.run(20);
+  r.set(21.0f);
+  r.run(1);
+  r.c->press_key(KEY_POWER, 150, r.now());
+  CHECK(r.logged("Manual key press refused"));
+  r.run(20);
+  CHECK(r.board.on && r.board.setpoint == 21.0f);
+  r.c->set_light(false, r.now());
+  r.c->set_peek(true, r.now());
+  r.run(20);
+  CHECK(r.run_until(700, [&r] { return r.board.esp[KEY_LEFT]; }));
+  r.board.setpoint_until = r.board.us + 3000000;  // the peek cannot read the temperature
+  r.run(0.5);
+  r.c->press_key(KEY_MANUAL, 150, r.now());
+  const int presses = r.presses;
+  r.run(10);
+  CHECK(!r.board.manual && r.board.light && r.presses == presses);
+}
+
 // Without arguments, every test; with a word, only those with it in the name, and their log.
 int main(int argc, char **argv) {
   verbose = argc > 1;

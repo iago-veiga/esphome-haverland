@@ -9,6 +9,7 @@ namespace {
 constexpr Ms GAP_MS = 600;  // after releasing a key, before deciding the next
 constexpr Ms GOAL_TIMEOUT_MS = 90000;
 constexpr uint16_t GOAL_MAX_PRESSES = 100;
+constexpr Ms BOOT_SCAN_MS = 2000;        // after the ESP starts, before saying there is no scan
 constexpr Ms RESTORE_DELAY_MS = 3000;    // after mains returns, before restoring
 constexpr Ms RESTORE_DECIDE_MS = 15000;  // longest wait for a known panel state
 constexpr uint8_t GOAL_MAX_TRIES = 3;    // times a goal is started, if the ESP keeps restarting
@@ -78,15 +79,21 @@ void Controller::tick(Ms now, bool scanning) {
   }
 
   // No scan = no mains. When it returns, the board starts in standby.
-  if (!scanning && !this->no_power_) {
+  if (this->started_ms_ < 0)
+    this->started_ms_ = now;
+  const bool never_scanned = this->panel_ == Panel::UNKNOWN && now - this->started_ms_ >= BOOT_SCAN_MS;
+  if (!scanning && (!this->no_power_ || never_scanned)) {
     this->log_(LogLevel::WARN, "No display scan: the board has no mains");
     this->no_power_ = true;
     this->power_lost_ = true;
     this->panel_ = Panel::NO_POWER;
     this->tracker_.reset();
     this->relay_ = this->demand_ = this->demand_dot_ = false;
+    this->setpoint_ = NAN;  // the board goes back to the factory setpoint
+    this->setpoint_tries_ = 0;
     this->setpoint_shown_ = false;
     this->shows_temperature_ = false;
+    this->display_text_.clear();
     this->peek_active_ = false;
     this->host_->changed();
   } else if (scanning && this->no_power_) {
@@ -341,6 +348,7 @@ void Controller::press_key(Key key, uint32_t ms, Ms now) {
   ms = ms < 50 ? 50 : (ms > 10000 ? 10000 : ms);
   this->log_(LogLevel::INFO, "Manual key press: %s, %u ms, display '%s'", key_name(key), (unsigned) ms,
              this->display_text_.c_str());
+  this->peek_active_ = false;
   this->press_(key, now, Expect::NOTHING, ms);
   this->auto_press_ = false;  // counts as a press by hand
 }

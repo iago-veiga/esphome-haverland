@@ -162,6 +162,7 @@ class Controller {
   bool demand_dot_{false};  // heat-demand dot in the last stable frame (demand_ holds it through a blink)
   Ms demand_ms_{0};         // last time the dot was seen on
   std::string display_text_;
+  Ms started_ms_{-1};  // first tick
   bool no_power_{true};
   Ms power_back_ms_{0};
   bool starting_{false};    // the scan is back: decide whether there is something to restore

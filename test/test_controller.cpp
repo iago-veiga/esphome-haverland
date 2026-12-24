@@ -359,6 +359,56 @@ TEST(long_idle, "25 days without a key press: a command still works") {
   CHECK(r.board.on && r.board.setpoint == 21.0f);
 }
 
+TEST(mode_after_setpoint, "Setpoint and, before it is reached, the mode in another call") {
+  Rig r;
+  r.run(20);
+  r.set(20.0f);
+  r.run(20);
+  r.set(23.0f);
+  r.run(0.3);
+  r.set(Mode::HEAT);
+  CHECK(r.c->target() == 23.0f);
+  r.run(20);
+  CHECK(r.board.setpoint == 23.0f);
+
+  r.set(Mode::OFF);
+  r.run(20);
+  r.set(Mode::HEAT);
+  r.run(20);
+  CHECK(r.board.on && r.board.setpoint == 23.0f);
+}
+
+TEST(setpoint_with_off, "Off or program with a setpoint: kept for the next time in manual") {
+  Rig r;
+  r.run(20);
+  r.set(20.0f);
+  r.run(20);
+  r.set(Mode::OFF, 17.0f);
+  r.run(100);
+  CHECK(!r.board.on);
+  r.set(Mode::HEAT);
+  r.run(20);
+  CHECK(r.board.on && r.board.setpoint == 17.0f);
+  r.set(Mode::AUTO, 19.0f);
+  r.run(20);
+  CHECK(!r.board.manual && std::isnan(r.c->target()));
+  r.set(Mode::HEAT);
+  r.run(20);
+  CHECK(r.board.manual && r.board.setpoint == 19.0f);
+
+  // Turned on by hand in between: the panel wins.
+  r.set(Mode::OFF, 17.0f);
+  r.run(20);
+  r.hand(KEY_POWER);
+  r.run(60);
+  CHECK(r.board.setpoint == 19.0f);
+  r.hand(KEY_UP);
+  r.run(20);
+  r.set(Mode::HEAT);
+  r.run(20);
+  CHECK(r.board.setpoint == 19.0f);
+}
+
 // Without arguments, every test; with a word, only those with it in the name, and their log.
 int main(int argc, char **argv) {
   verbose = argc > 1;

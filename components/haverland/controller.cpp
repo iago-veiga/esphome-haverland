@@ -246,22 +246,27 @@ float Controller::target() const {
 // Writing: goal and key presses
 // ---------------------------------------------------------------------------------------------
 void Controller::set(const Mode *mode, const float *setpoint, Ms now) {
-  Mode m = mode != nullptr ? *mode : this->observed_mode_();
-  float sp = NAN;
+  Mode m = mode != nullptr ? *mode : this->mode();
+  float sp;
   if (setpoint != nullptr) {
     sp = std::fmax(MIN_SETPOINT, std::fmin(MAX_SETPOINT, std::round(*setpoint * 2.0f) / 2.0f));
     // The setpoint can only be set in manual: changing it from another mode switches to manual.
+    // If the call also asks for another mode, it is kept for the next time in manual.
     if (mode == nullptr)
       m = Mode::HEAT;
-  } else if (m == Mode::HEAT) {
-    sp = std::isnan(this->setpoint_) ? this->saved_.setpoint : this->setpoint_;
+  } else if (this->goal_active_ && !std::isnan(this->goal_setpoint_)) {
+    sp = this->goal_setpoint_;  // asked for a moment ago, still on its way
+  } else if (this->observed_mode_() == Mode::HEAT && !std::isnan(this->setpoint_)) {
+    sp = this->setpoint_;
+  } else {
+    sp = std::isnan(this->saved_.setpoint) ? this->setpoint_ : this->saved_.setpoint;
   }
 
   this->pending_restore_ = false;
   this->hold_persist_ = false;
   this->start_goal_(m, sp, now);
   this->log_(LogLevel::INFO, "Goal: mode %s, setpoint %.1f", mode_name(m), this->goal_setpoint_);
-  this->remember_(m, m == Mode::HEAT ? this->goal_setpoint_ : this->saved_.setpoint);
+  this->remember_(m, sp);
   this->host_->changed();
 }
 

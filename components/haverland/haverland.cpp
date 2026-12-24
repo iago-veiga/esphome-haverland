@@ -14,7 +14,7 @@ namespace esphome::haverland {
 
 static const char *const TAG = "haverland";
 
-static constexpr uint32_t NO_SCAN_MS = 300;         // no D1 edges = no mains
+static constexpr marsan::Ms NO_SCAN_MS = 300;        // no D1 edges = no mains
 static constexpr uint32_t NOISE_GAP_US = 5000;      // D1 edges closer than this are noise
 static constexpr uint32_t NOISE_BURST = 20;         // noise edges in a row that mute D1
 static constexpr uint32_t MUTE_MS = 100;            // how long D1 stays muted after a burst
@@ -32,7 +32,8 @@ void HaverlandClimate::d1_isr_(void *arg) {
   auto *self = static_cast<HaverlandClimate *>(arg);
   uint64_t t0;
   gptimer_get_raw_count(self->timer_, &t0);
-  self->last_edge_ms_.store((uint32_t) (esp_timer_get_time() / 1000), std::memory_order_relaxed);
+  const marsan::Ms now = now_ms();
+  self->last_edge_ms_.store((uint32_t) now, std::memory_order_relaxed);
 
   if (self->last_edge_t_ != 0) {
     uint32_t gap = (uint32_t) (t0 - self->last_edge_t_);
@@ -59,6 +60,7 @@ void HaverlandClimate::d1_isr_(void *arg) {
   if (self->sample_idx_ == 10 && self->frame_t0_ != 0) {
     uint64_t period = t0 - self->frame_t0_;
     if (period > marsan::FRAME_US - 500 && period < marsan::FRAME_US + 500) {
+      self->cur_.at = now;
       xQueueSendFromISR(self->queue_, &self->cur_, &woken);
     } else {
       self->bad_period_.fetch_add(1, std::memory_order_relaxed);
@@ -95,19 +97,12 @@ bool HaverlandClimate::alarm_isr_(gptimer_handle_t timer, const gptimer_alarm_ev
   return false;
 }
 
-// Whether the ESP starts because it was without power (and the board with it). In doubt, yes: then
-// the panel decides whether there is something to restore.
+// Whether the ESP starts because it was without power, and the board with it: then there may be
+// something to restore. Any other reason (a crash, an update, a reset over USB) leaves the board
+// running. A brownout counts as a power cut: it is what a dip in the mains looks like.
 static bool started_by_power_on() {
-  switch (esp_reset_reason()) {
-    case ESP_RST_SW:  // an update, or a restart from Home Assistant
-    case ESP_RST_PANIC:
-    case ESP_RST_INT_WDT:
-    case ESP_RST_TASK_WDT:
-    case ESP_RST_WDT:
-      return false;
-    default:
-      return true;
-  }
+  const esp_reset_reason_t reason = esp_reset_reason();
+  return reason == ESP_RST_POWERON || reason == ESP_RST_BROWNOUT;
 }
 
 void HaverlandClimate::setup() {
@@ -122,9 +117,9 @@ void HaverlandClimate::setup() {
 
   // Outputs to the optocouplers, low (key released).
   uint64_t out_mask = 0;
-  for (auto g : this->key_gpio_) {
-    out_mask |= 1ULL << g;
-    gpio_set_level(g, 0);
+  for (auto &key : this->keys_) {
+    out_mask |= 1ULL << key.gpio;
+    gpio_set_level(key.gpio, 0);
   }
   gpio_config_t out{};
   out.pin_bit_mask = out_mask;
@@ -133,15 +128,16 @@ void HaverlandClimate::setup() {
   out.pull_down_en = GPIO_PULLDOWN_DISABLE;
   out.intr_type = GPIO_INTR_DISABLE;
   gpio_config(&out);
-  for (auto g : this->key_gpio_)
-    gpio_set_level(g, 0);
-  esp_timer_create_args_t args{};
-  args.callback = &HaverlandClimate::release_key_;
-  args.arg = this;
-  args.name = "haverland_key";
-  if (esp_timer_create(&args, &this->release_timer_) != ESP_OK) {
-    this->release_timer_ = nullptr;
-    ESP_LOGW(TAG, "Could not create the key release timer: keys are released from the main loop");
+  for (auto &key : this->keys_) {
+    gpio_set_level(key.gpio, 0);
+    esp_timer_create_args_t args{};
+    args.callback = &HaverlandClimate::release_key_;
+    args.arg = &key;
+    args.name = "haverland_key";
+    if (esp_timer_create(&args, &key.release_timer) != ESP_OK) {
+      key.release_timer = nullptr;
+      ESP_LOGW(TAG, "Could not create a key release timer: that key is released from the main loop");
+    }
   }
 
   // Own version so it does not clash with the restore preference of the Climate class.
@@ -216,9 +212,9 @@ void HaverlandClimate::dump_config() {
   ESP_LOGCONFIG(TAG, "  D1: GPIO %u, LEDs PROG/manual/comfort/eco: GPIO %u/%u/%u/%u, relay: GPIO %u",
                 this->pins_.d1, this->pins_.prog, this->pins_.manual, this->pins_.comfort, this->pins_.eco,
                 this->pins_.relay);
-  ESP_LOGCONFIG(TAG, "  Keys ok/up/prog/down/manual/left/power: GPIO %d/%d/%d/%d/%d/%d/%d", this->key_gpio_[0],
-                this->key_gpio_[1], this->key_gpio_[2], this->key_gpio_[3], this->key_gpio_[4], this->key_gpio_[5],
-                this->key_gpio_[6]);
+  ESP_LOGCONFIG(TAG, "  Keys ok/up/prog/down/manual/left/power: GPIO %d/%d/%d/%d/%d/%d/%d", this->keys_[0].gpio,
+                this->keys_[1].gpio, this->keys_[2].gpio, this->keys_[3].gpio, this->keys_[4].gpio, this->keys_[5].gpio,
+                this->keys_[6].gpio);
   ESP_LOGCONFIG(TAG, "  Saved: mode %s, setpoint %.1f", marsan::mode_name(saved.mode), saved.setpoint);
   ESP_LOGCONFIG(TAG, "  Temperature timeout: %u s", (unsigned) (this->controller_.temperature_timeout() / 1000));
   if (this->room_sensor_ != nullptr)
@@ -251,20 +247,22 @@ climate::ClimateTraits HaverlandClimate::traits() {
 // ---------------------------------------------------------------------------------------------
 // Reading the panel
 // ---------------------------------------------------------------------------------------------
+// Whether the display is being refreshed, that is, whether the board has mains.
+bool HaverlandClimate::scanning_(marsan::Ms now) {
+  if (this->d1_muted_.load(std::memory_order_relaxed))
+    return this->scan_;  // not listening: nothing new to say
+  const uint32_t edge = this->last_edge_ms_.load(std::memory_order_relaxed);
+  if (edge != this->edge_raw_) {
+    this->edge_raw_ = edge;
+    this->edge_ms_ = now + (int32_t) (edge - (uint32_t) now);  // maybe later than `now`
+  }
+  this->scan_ = now - this->edge_ms_ < NO_SCAN_MS;
+  return this->scan_;
+}
+
 void HaverlandClimate::loop() {
   const marsan::Ms now64 = now_ms();
   const uint32_t now = (uint32_t) now64;
-
-  RawFrame r;
-  for (int n = 0; n < 16 && xQueueReceive(this->queue_, &r, 0) == pdTRUE; n++) {
-    marsan::Frame f;
-    if (!marsan::assemble(this->pins_, r.a, r.b, f)) {
-      this->frames_bad_++;
-      continue;
-    }
-    this->frames_ok_++;
-    this->controller_.feed(f, now64);
-  }
 
   // Noise on D1 (see d1_isr_): re-enable the interrupt after a burst, and report it.
   if (this->d1_muted_.load(std::memory_order_relaxed)) {
@@ -278,6 +276,21 @@ void HaverlandClimate::loop() {
       gpio_intr_enable(static_cast<gpio_num_t>(this->pins_.d1));
     }
   }
+
+  const bool scanning = this->scanning_(now64);
+  if (!scanning)
+    xQueueReset(this->queue_);  // from before the power cut
+  RawFrame r;
+  for (int n = 0; n < 16 && xQueueReceive(this->queue_, &r, 0) == pdTRUE; n++) {
+    marsan::Frame f;
+    if (!marsan::assemble(this->pins_, r.a, r.b, f)) {
+      this->frames_bad_++;
+      continue;
+    }
+    this->frames_ok_++;
+    this->controller_.feed(f, r.at);
+  }
+
   const uint32_t noise = this->noise_edges_.load(std::memory_order_relaxed);
   if (noise != 0 && now - this->noise_logged_ms_ >= 10000) {
     this->noise_edges_.fetch_sub(noise, std::memory_order_relaxed);
@@ -297,9 +310,7 @@ void HaverlandClimate::loop() {
              this->controller_.display_text().c_str());
   }
 
-  // Signed: the interrupt may have stored an edge later than `now`.
-  const int32_t since_edge = (int32_t) (now - this->last_edge_ms_.load(std::memory_order_relaxed));
-  this->controller_.tick(now64, since_edge < (int32_t) NO_SCAN_MS);
+  this->controller_.tick(now64, scanning);
 
   // The display text is published at most once per second (Pr:Hd blinks as a whole).
   const std::string &text = this->controller_.display_text();
@@ -319,9 +330,10 @@ void HaverlandClimate::changed() {
   if (this->temperature_sensor_ != nullptr) {
     // Nothing is published until the first reading.
     const float t = c.temperature();
-    const bool has = this->temperature_sensor_->has_state();
-    if (has ? !same_value(this->temperature_sensor_->state, t) : !std::isnan(t))
+    if (!same_value(this->temperature_sent_, t)) {
+      this->temperature_sent_ = t;
       this->temperature_sensor_->publish_state(t);
+    }
   }
   if (this->relay_sensor_ != nullptr)
     this->relay_sensor_->publish_state(c.relay());
@@ -329,8 +341,10 @@ void HaverlandClimate::changed() {
     this->heat_demand_sensor_->publish_state(c.demand());
   if (this->power_sensor_ != nullptr) {
     const float w = c.relay() ? this->heater_power_ : 0.0f;
-    if (!this->power_sensor_->has_state() || this->power_sensor_->state != w)
+    if (this->power_sent_ != w) {  // NAN before the first one
+      this->power_sent_ = w;
       this->power_sensor_->publish_state(w);
+    }
   }
   if (this->panel_state_sensor_ != nullptr) {
     const char *name = c.panel_name();
@@ -415,27 +429,22 @@ void HaverlandClimate::press_key(const std::string &name, uint32_t ms) {
 // What the controller asks for (marsan::Host)
 // ---------------------------------------------------------------------------------------------
 marsan::Ms HaverlandClimate::key_down(marsan::Key key, uint32_t ms) {
-  this->pressed_.store(key);
-  gpio_set_level(this->key_gpio_[key], 1);
-  if (this->release_timer_ != nullptr)
-    esp_timer_start_once(this->release_timer_, ms * 1000ULL);
+  KeyOutput &out = this->keys_[key];
+  gpio_set_level(out.gpio, 1);
+  if (out.release_timer != nullptr)
+    esp_timer_start_once(out.release_timer, ms * 1000ULL);
   return now_ms();
 }
 
 // From the timer task.
-void HaverlandClimate::release_key_(void *arg) {
-  auto *self = static_cast<HaverlandClimate *>(arg);
-  const int key = self->pressed_.load();
-  if (key >= 0)
-    gpio_set_level(self->key_gpio_[key], 0);
-}
+void HaverlandClimate::release_key_(void *arg) { gpio_set_level(static_cast<KeyOutput *>(arg)->gpio, 0); }
 
 // The controller has seen that the time is up. The timer has normally released the key by now.
 void HaverlandClimate::key_up(marsan::Key key) {
-  if (this->release_timer_ != nullptr)
-    esp_timer_stop(this->release_timer_);  // an error if it has already fired, which is fine
-  gpio_set_level(this->key_gpio_[key], 0);
-  this->pressed_.store(-1);
+  KeyOutput &out = this->keys_[key];
+  if (out.release_timer != nullptr)
+    esp_timer_stop(out.release_timer);  // an error if it has already fired, which is fine
+  gpio_set_level(out.gpio, 0);
 }
 
 void HaverlandClimate::save(const marsan::Saved &saved) {

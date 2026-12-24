@@ -21,7 +21,7 @@ La documentación técnica está en inglés; este resumen está en castellano.
 
 - **Entidad `climate`** con modos **apagado**, **calor** (manual) y **auto** (el programa
   semanal del propio radiador). Consigna de 5 a 32 °C en pasos de 0,5 °C, en modo manual. La
-  acción (*calentando* o *en espera*) sale del relé.
+  acción es *calentando* con el relé cerrado o si la placa pide calor; si no, *en espera*.
 - **Temperatura de la habitación** que mide el propio radiador, con resolución de 0,5 °C. Solo
   está disponible mientras el display la muestra. Con el radiador o la luz del display
   apagados pasa a *desconocida* tras `temperature_timeout` (10 min por defecto). Mientras tanto, la entidad
@@ -49,8 +49,12 @@ La documentación técnica está en inglés; este resumen está en castellano.
   no sabe la consigna manual. Muestra la última guardada y, en cuanto la pantalla está encendida
   en modo manual, pulsa ▲ una vez (la primera pulsación solo la enseña) para leer la real.
 
+- **Quien usa el panel manda sobre el ESP.** Si alguien apaga el radiador con un cambio de Home
+  Assistant a medias, o mientras arranca el ESP, se queda apagado; y lo que se cambia a mano es
+  lo que se repone tras un corte de luz.
+
 Cada cambio se hace como lo haría una persona: una pulsación cada vez, comprobando el display
-antes de la siguiente.
+antes de la siguiente. Si no puede leer el panel, el ESP no pulsa nada.
 
 ## Compatibilidad
 

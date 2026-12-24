@@ -12,6 +12,7 @@
 // Writing: the ESP "presses" the keys through optocouplers, one at a time.
 
 #include <atomic>
+#include <cmath>
 #include <string>
 
 #include <driver/gpio.h>
@@ -36,6 +37,7 @@ namespace esphome::haverland {
 struct RawFrame {
   uint32_t a[5];
   uint32_t b[5];
+  marsan::Ms at;  // when it was read: loop() may get to it much later
 };
 
 struct Persisted {
@@ -91,7 +93,7 @@ class HaverlandClimate : public climate::Climate, public Component, public marsa
     this->pins_.eco = eco;
     this->pins_.relay = relay;
   }
-  void set_key_pin(int i, uint8_t gpio) { this->key_gpio_[i] = static_cast<gpio_num_t>(gpio); }
+  void set_key_pin(int i, uint8_t gpio) { this->keys_[i].gpio = static_cast<gpio_num_t>(gpio); }
   void set_temperature_sensor(sensor::Sensor *s) { this->temperature_sensor_ = s; }
   void set_power_sensor(sensor::Sensor *s) { this->power_sensor_ = s; }
   void set_relay_sensor(binary_sensor::BinarySensor *s) { this->relay_sensor_ = s; }
@@ -133,6 +135,7 @@ class HaverlandClimate : public climate::Climate, public Component, public marsa
 
   static void release_key_(void *arg);
 
+  bool scanning_(marsan::Ms now);
   void publish_climate_();
   float current_temperature_() const;
   void publish_light_switches_();
@@ -140,8 +143,15 @@ class HaverlandClimate : public climate::Climate, public Component, public marsa
   // Configuration
   float heater_power_{1000};
   marsan::PinMap pins_;
-  gpio_num_t key_gpio_[marsan::KEY_COUNT] = {GPIO_NUM_1,  GPIO_NUM_2,  GPIO_NUM_42, GPIO_NUM_41,
-                                             GPIO_NUM_40, GPIO_NUM_39, GPIO_NUM_21};
+  // Each key has its one-shot timer, which releases it: if loop() is held up with a key down, the
+  // board would repeat it, or take it for a long press. One timer per key, so that a late one does
+  // not release the next key.
+  struct KeyOutput {
+    gpio_num_t gpio;
+    esp_timer_handle_t release_timer{nullptr};
+  };
+  KeyOutput keys_[marsan::KEY_COUNT] = {{GPIO_NUM_1},  {GPIO_NUM_2},  {GPIO_NUM_42}, {GPIO_NUM_41},
+                                        {GPIO_NUM_40}, {GPIO_NUM_39}, {GPIO_NUM_21}};
   sensor::Sensor *temperature_sensor_{nullptr};
   sensor::Sensor *power_sensor_{nullptr};
   binary_sensor::BinarySensor *relay_sensor_{nullptr};
@@ -157,7 +167,10 @@ class HaverlandClimate : public climate::Climate, public Component, public marsa
 
   // Reading
   QueueHandle_t queue_{nullptr};
-  std::atomic<uint32_t> last_edge_ms_{0};
+  std::atomic<uint32_t> last_edge_ms_{0};  // written by the interrupt; loop() keeps it in 64 bits
+  uint32_t edge_raw_{0};
+  marsan::Ms edge_ms_{-1000000};  // long before the start: no edge yet
+  bool scan_{false};
   std::atomic<uint32_t> bad_period_{0};
   std::atomic<uint32_t> max_gap_us_{0};  // longest gap between D1 edges since last logged
   // Noise on D1: edges closer than a frame can be. A burst disables the interrupt for a while
@@ -177,13 +190,11 @@ class HaverlandClimate : public climate::Climate, public Component, public marsa
   uint32_t frames_ok_{0};
   uint32_t frames_bad_{0};
 
-  // Pressing. A one-shot timer releases the key: if loop() is held up with a key down, the board
-  // would repeat it, or take it for a long press.
-  esp_timer_handle_t release_timer_{nullptr};
-  std::atomic<int> pressed_{-1};  // marsan::Key, -1 = none
-
   // Deciding
   marsan::Controller controller_{this};
+  // As they were sent: the state of the sensor may be another one, if it has filters.
+  float temperature_sent_{NAN};
+  float power_sent_{NAN};
   std::string display_published_;
   uint32_t display_published_ms_{0};
 

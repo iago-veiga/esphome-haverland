@@ -18,7 +18,7 @@ panel buttons still work by hand.
 
 | Entity | Notes |
 |---|---|
-| `climate` | Modes **off** / **heat** (manual) / **auto** (the radiator's own weekly program). Setpoint 5–32 °C in 0.5 °C steps (manual mode). Action *heating* / *idle* from the relay. |
+| `climate` | Modes **off** / **heat** (manual) / **auto** (the radiator's own weekly program). Setpoint 5–32 °C in 0.5 °C steps (manual mode). Action *heating* while the relay is closed or the board calls for heat; otherwise *idle*. |
 | Temperature | Room temperature from the board's own sensor, 0.5 °C resolution, **only while the display shows it**. With the radiator or its display light off it becomes *unknown* after `temperature_timeout`; the `climate` entity can use another room sensor meanwhile (`room_temperature_sensor`). |
 | Power | Estimated: relay closed × rated power (1000 W on an RC8E). Good enough for the Energy dashboard. Published only when the relay changes: integrate it with `total_daily_energy` (or `integration`) using `method: left`, as in the example. |
 | Heating | The relay. |
@@ -41,6 +41,10 @@ nothing and leaves the panel as it is, also if it is off. If the restart cut a c
 Assistant short, it takes it up again (three attempts at most). It no longer knows the manual
 setpoint, though. It shows the last saved one and, as soon as the display is lit in manual mode,
 presses ▲ once (the first press only shows the setpoint) to read the real one.
+
+Whoever uses the panel wins over the ESP. If someone turns the radiator off while a change from
+Home Assistant is on its way, or while the ESP is starting, it stays off; and what is changed by
+hand is what a power cut brings back. The ESP presses no key while it cannot read the panel.
 
 ## Compatibility
 
@@ -179,7 +183,7 @@ The example config exposes both as Home Assistant actions, handy to explore the 
 | After a power cut of more than ~10 s the ESP does not come back until RST is pressed | It boots into download mode: GPIO0 rises too slowly. Add the 1 kΩ pull-up from GPIO0 to 3V3 ([hardware](hardware/README.md#gpio0-pull-up-required-on-the-tested-devkit)). |
 | `Noise on the D1 line` warnings | Spurious edges on the frame sync wire. A few are harmless (they are ignored, and a burst mutes the interrupt for 100 ms). Many of them: check the D1 wire and keep it away from the relay, the faston terminals and the power supply. |
 | Reading works but no key does, or keys fail only with the cover closed | A key wire (the JP4 strip or the optocouplers' ground) loses contact. Check it with the cover in place but not screwed down. |
-| A goal ends with `Could not reach the goal (… presses …)` | The panel did not get there in 90 s or 100 key presses. The requested state is kept, and restored after the next power cut. |
+| A goal ends with `Could not reach the goal (… presses …)` | The panel did not get there in 90 s or 100 key presses. The requested state is kept, and restored after the next power cut, unless someone changes the panel. |
 | `Goal given up: the ESP restarted 3 times on the way` | Each attempt to reach the goal ended in a restart of the ESP. If they come when the relay closes, it is interference: keep the harness away from the relay and mains wires, and add decoupling capacitors next to the ESP. |
 | The energy does not match your meter | `heater_power` is the rated power at 230 V. The real one goes with the square of the voltage: measure it (or read the step on the house meter when the relay closes) and set that. |
 
@@ -206,7 +210,7 @@ The example config exposes both as Home Assistant actions, handy to explore the 
 | [docs](docs) | How the panel works, and how to investigate other boards. |
 | [tools/bench](tools/bench) | Bench firmware (PlatformIO) to check the harness step by step. |
 | [tools/api](tools/api) | Small Python scripts to drive the radiator through the ESPHome API. |
-| [captures](captures) · [test](test) | Real logic-analyzer captures, decoder tests built from them, and controller tests against a simulated panel (`make test`). |
+| [captures](captures) · [test](test) | Real logic-analyzer captures, decoder tests built from them, and controller and component tests against a simulated panel (`make test`). |
 
 ## License and trademarks
 

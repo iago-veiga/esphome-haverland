@@ -1379,6 +1379,34 @@ TEST(gap_dark, "An order after a hand that nobody read, with Pr:Hd in its dark p
   CHECK(r.board.on && !r.board.manual);
 }
 
+TEST(early_light, "The light turned off by hand just after the ESP turns the radiator on") {
+  Rig r;
+  r.run(20);
+  r.set(25.0f);
+  CHECK(r.run_until(2, [&r] { return r.board.on && !r.board.esp[KEY_POWER]; }));
+  r.run(0.3);
+  r.hand(KEY_LEFT);
+  CHECK(!r.board.light);
+  r.run(30);
+  CHECK(!r.board.light && !r.flash.light);
+}
+
+TEST(hand_then_order, "Manual by hand, program from Home Assistant, and the temperature changes meanwhile") {
+  Rig r;
+  r.board.on = true;
+  r.board.manual = false;
+  r.run(20);
+  r.board.hand[KEY_MANUAL] = true;
+  r.run(0.05);
+  CHECK(r.board.manual);
+  r.board.hand[KEY_MANUAL] = false;
+  r.set(Mode::AUTO);
+  r.run(0.025);
+  r.board.room += 0.1f;  // restarts the eight-frame count, with no further key presses
+  r.run(15);
+  CHECK(!r.board.manual && !r.board.menu && r.flash.mode == Mode::AUTO);
+}
+
 // Without arguments, every test; with a word, only those with it in the name, and their log. With
 // two numbers after it, the first seed and how many (the log, if it is only one).
 int main(int argc, char **argv) {

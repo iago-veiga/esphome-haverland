@@ -680,6 +680,100 @@ TEST(lost_frames, "Turned off by hand while the queue is full, and off from Home
   }
 }
 
+TEST(start_hand_off, "An order before the first frame, and then off by hand while the ESP starts") {
+  Esp e;
+  e.board.on = true;
+  e.set(26.0f);
+  e.run(1.5);
+  CHECK(e.board.on && e.panel.state == "manual");
+  e.hand(KEY_POWER);
+  CHECK(!e.board.on);
+  CHECK(!e.run_until(10, [&e] { return e.board.on; }));
+}
+
+TEST(start_hand_cycle, "An order without mains, and then on and off by hand as soon as it is back") {
+  Esp e;
+  e.run(20);
+  e.board.power_cut();
+  e.run(1.5);  // Pr:Hd starts in its dark phase
+  e.set(26.0f);
+  e.board.mains = true;
+  e.hand(KEY_POWER);
+  CHECK(e.board.first);
+  e.hand(KEY_OK);
+  e.run(1.5);
+  CHECK(e.board.on && e.board.relay);
+  e.hand(KEY_POWER);
+  CHECK(!e.board.on);
+  CHECK(!e.run_until(10, [&e] { return e.board.on; }));
+}
+
+TEST(d1_lost_order, "D1 lost just after an order, and off by hand meanwhile") {
+  Esp e;
+  e.board.on = true;
+  e.run(20);
+  e.c->set_restore_after_power_loss(false);
+  e.set(26.0f);  // the panel is already on, but no frame after this order will show it
+  sim.d1_enabled = false;
+  e.run(1);
+  e.hand(KEY_POWER);
+  CHECK(!e.board.on);
+  e.run(1);
+  sim.d1_enabled = true;
+  CHECK(!e.run_until(10, [&e] { return e.board.on; }));
+}
+
+TEST(old_reading, "Off by hand and then an order, long after the last frame that could be read") {
+  Esp e;
+  e.board.on = true;
+  e.run(20);
+  sim.d1_enabled = false;
+  e.run(0.25);  // it sees that the board is running, and then the loop is held up
+  e.blocked = true;
+  e.run(5);
+  sim.d1_enabled = true;
+  e.hand(KEY_POWER);
+  CHECK(!e.board.on);
+  e.run(0.2);
+  e.set(climate::CLIMATE_MODE_AUTO);
+  e.blocked = false;
+  e.run(30);
+  CHECK(e.board.on && !e.board.manual);
+}
+
+TEST(same_ms, "An order as soon as there is no mains, with the restore disabled") {
+  Esp e;
+  e.c->set_restore_after_power_loss(false);
+  e.run(20);
+  e.board.power_cut();
+  CHECK(e.run_until(1, [&e] { return e.panel.state == "no mains"; }));
+  e.set(23.0f);  // after the tick that detected the cut, in the same millisecond
+  e.run(2);
+  e.board.mains = true;
+  e.run(30);
+  CHECK(e.board.on && e.board.manual && e.board.setpoint == 23.0f);
+}
+
+TEST(muted_reading, "Off by hand with D1 muted, and off from Home Assistant on its way") {
+  Esp e;
+  e.board.on = true;
+  e.run(20);
+  e.set(climate::CLIMATE_MODE_OFF);
+  CHECK(e.run_until(1, [] { return sim.nvs.at(0x48415645)[0] == climate::CLIMATE_MODE_OFF; }));
+  CHECK(!e.board.esp[KEY_POWER]);
+  e.blocked = true;
+  for (int i = 0; i < 30; i++)
+    sim.us += 50, e.edge();
+  CHECK(!sim.d1_enabled);
+  e.board.hand[KEY_POWER] = true;
+  e.run(0.05);
+  e.board.hand[KEY_POWER] = false;
+  e.frame();
+  CHECK(!e.board.on);
+  e.blocked = false;
+  CHECK(!e.run_until(5, [&e] { return e.board.on; }));
+}
+
 // Without arguments, every test; with a word, only those with it in the name, and their log. With
 // two numbers after it, the first seed and how many (the log, if it is only one).
 int main(int argc, char **argv) {

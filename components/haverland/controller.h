@@ -170,7 +170,7 @@ class Controller {
   bool fresh_frames_{false};  // frames fed since the last tick
   Ms reading_ms_{0};          // when the last frame was read
   bool missed_{false};        // and some have been lost since then
-  Ms gap_ms_{-1};             // the last frame before a gap, until the panel is known again; -1 = none
+  Ms settled_ms_{0};          // the last frame that showed the stable state
   Panel panel_{Panel::UNKNOWN};  // the last one known
   bool panel_known_{false};      // it is what the last stable frame shows
   Ms unknown_ms_{0};             // since when it is not
@@ -193,7 +193,7 @@ class Controller {
   bool power_lost_{false};  // the board has been without mains since the last decision
   bool had_scan_{false};    // since the ESP started
   bool dead_{true};         // while there was no scan, nothing said that the board had mains
-  Ms scan_lost_ms_{0};
+  bool goal_cut_{false};    // the goal in progress is from before the scan was lost
 
   // Pending goal (from Home Assistant or after a power cut)
   bool goal_active_{false};
@@ -208,6 +208,7 @@ class Controller {
   bool power_pending_{false};  // the ESP has pressed I/O and the panel has not changed yet
   uint8_t on_frames_{0};       // frames in a row that show the radiator on
   Ms on_ms_{0};                // when the last of them was read
+  Ms on_since_ms_{0};          // and the first one
   Ms next_action_ms_{0};
   bool key_down_{false};
   Key key_{KEY_OK};

@@ -318,7 +318,7 @@ void HaverlandClimate::loop() {
     this->frames_ok_++;
     this->controller_.feed(f, r.at);
   }
-  if (this->overflow_.exchange(false, std::memory_order_relaxed))
+  if (this->overflow_.exchange(false, std::memory_order_relaxed) || this->d1_muted_.load(std::memory_order_relaxed))
     this->controller_.missed_frames();
 
   const uint32_t noise = this->noise_edges_.load(std::memory_order_relaxed);

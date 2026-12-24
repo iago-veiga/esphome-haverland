@@ -141,6 +141,12 @@ uint64_t Tracker::blinkCandidates() {
   return m.pack();
 }
 
+uint64_t Tracker::digitSegments() {
+  Frame m;
+  for (auto &d : m.dig) d = 0x7F;
+  return m.pack();
+}
+
 std::string describe(const Frame &f, uint64_t blinkMask) {
   char buf[256];
   std::string t = text(f);
@@ -238,6 +244,14 @@ bool Tracker::feed(const Frame &f) {
     count_ = 1;
   }
   if (count_ == STABLE_FRAMES && (!valid_ || cand_ != stable_)) {
+    // A blink is a dot or an LED going on and off under the same digits. If the digits change,
+    // so does everything else (the clock, the menu, on and off): start counting again.
+    if (valid_ && ((cand_ ^ stable_) & digitSegments())) {
+      for (auto &h : hist_)
+        for (uint32_t &n : h) n = 0;
+      cand_ |= raw & blink_;
+      blink_ = 0;
+    }
     stable_ = cand_;
     valid_ = true;
     changed = true;

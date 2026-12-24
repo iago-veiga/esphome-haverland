@@ -88,7 +88,8 @@ std::string describe(const Frame &f, uint64_t blinkMask);
 // Debounce filter: a state is accepted once it repeats for STABLE_FRAMES frames in a row.
 // Bits that blink (BLINK_TOGGLES changes within BLINK_FRAMES frames, each state lasting at
 // least STABLE_FRAMES so a glitch does not count) are set apart: they do not count for
-// stability, are reported as lit and are flagged in blinkMask().
+// stability, are reported as lit and are flagged in blinkMask(). A change of the digits ends
+// every blink.
 class Tracker {
  public:
   static constexpr int STABLE_FRAMES = 8;    // 100 ms
@@ -97,6 +98,7 @@ class Tracker {
   // Only dots, the D5 slot and the status LEDs may blink. Digit segments may not: a setpoint
   // stepping x.5 → x.0 → x.5 changes at the same pace as a blink and produced false "8"s.
   static uint64_t blinkCandidates();
+  static uint64_t digitSegments();
 
   // Returns true if the stable state or the set of blinking bits changed.
   bool feed(const Frame &f);

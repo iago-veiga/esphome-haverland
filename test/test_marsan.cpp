@@ -225,11 +225,18 @@ static void units() {
     tc.feed(clock);
   }
   CHECK(text(tc.stable()) == "22:22");
+  CHECK(Frame::unpack(tc.blinkMask()).d5 == D5_COLON);
   for (int i = 0; i < 300; i++) {
     tc.feed(temp);
     const std::string t = text(tc.stable());
     CHECK(t == "16.5°" || (i < Tracker::STABLE_FRAMES && t == "22:22"));
   }
+  CHECK(tc.blinkMask() == 0);
+
+  // Turned on and off several times in a row: the last state counts, not a blink.
+  Tracker to;
+  for (int i = 0; i < 6 * 24; i++) to.feed((i / 24) % 2 ? z : temp);  // ends off
+  CHECK(to.blinkMask() == 0 && blank(to.stable()));
 }
 
 int main() {

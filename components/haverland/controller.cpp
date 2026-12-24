@@ -168,9 +168,10 @@ void Controller::on_stable_frame_(Ms now) {
   // The first state seen after a restart or a power cut is not a hand change.
   const bool known_before = prev != Panel::UNKNOWN && prev != Panel::NO_POWER;
   if (known_before && (this->panel_ != prev || (this->setpoint_shown_ && !prev_setpoint_shown)) &&
-      !this->esp_acting_(now)) {
+      !this->caused_by_esp_(now)) {
     this->hand_ms_ = now;
     this->light_tries_ = 0;
+    this->peek_active_ = false;  // leave the light to them
     bool wanted = this->saved_.light;
     if (prev == Panel::DISPLAY_OFF && lit(this->panel_))
       wanted = true;
@@ -321,10 +322,11 @@ void Controller::save_now_() {
   this->host_->sync();
 }
 
-void Controller::press_(Key key, Ms now, uint32_t ms) {
+void Controller::press_(Key key, Ms now, Expect expect, uint32_t ms) {
   this->log_(LogLevel::DEBUG, "Pressing %s (%u ms) on '%s'", key_name(key), (unsigned) ms, this->display_text_.c_str());
   this->host_->key_down(key, ms);
   this->auto_press_ = true;
+  this->expect_ = expect;
   this->key_ = key;
   this->key_down_ = true;
   this->release_ms_ = now + ms;
@@ -339,7 +341,7 @@ void Controller::press_key(Key key, uint32_t ms, Ms now) {
   ms = ms < 50 ? 50 : (ms > 10000 ? 10000 : ms);
   this->log_(LogLevel::INFO, "Manual key press: %s, %u ms, display '%s'", key_name(key), (unsigned) ms,
              this->display_text_.c_str());
-  this->press_(key, now, ms);
+  this->press_(key, now, Expect::NOTHING, ms);
   this->auto_press_ = false;  // counts as a press by hand
 }
 
@@ -436,7 +438,7 @@ void Controller::step_(Ms now) {
       if (want_off)
         return this->press_(KEY_POWER, now);
       if (!want_heat)
-        return this->press_(KEY_PROG, now, PROG_LONG_MS);  // opens the menu; leaving it ends in program
+        return this->press_(KEY_PROG, now, Expect::ANYTHING, PROG_LONG_MS);  // opens the menu; leaving it ends in program
       if (std::isnan(this->goal_setpoint_))
         return this->finish_goal_("manual mode");
       if (!this->setpoint_shown_)
@@ -450,10 +452,33 @@ void Controller::step_(Ms now) {
 // ---------------------------------------------------------------------------------------------
 // Display light and temperature peek
 // ---------------------------------------------------------------------------------------------
-bool Controller::esp_acting_(Ms now) const {
-  if (this->goal_active_ || this->peek_active_ || (this->key_down_ && this->auto_press_))
+// Whether the panel change just seen is the one the ESP was after with its last key press. Only
+// the first one: if the light the ESP has just turned off is on again, someone wants it on.
+bool Controller::caused_by_esp_(Ms now) {
+  if (this->goal_active_)
     return true;
-  return this->auto_release_ms_ != 0 && now - this->auto_release_ms_ < SETTLE_MS;
+  if (!this->key_down_ && now - this->auto_release_ms_ >= SETTLE_MS)
+    this->expect_ = Expect::NOTHING;  // too late
+  switch (this->expect_) {
+    case Expect::ANYTHING:
+      return true;
+    case Expect::LIGHT_ON:
+      if (!lit(this->panel_))
+        return false;
+      break;
+    case Expect::LIGHT_OFF:
+      if (this->panel_ != Panel::DISPLAY_OFF)
+        return false;
+      break;
+    case Expect::SETPOINT:
+      if (!this->setpoint_shown_)
+        return false;
+      break;
+    case Expect::NOTHING:
+      return false;
+  }
+  this->expect_ = Expect::NOTHING;
+  return true;
 }
 
 // One step towards the wanted light, when there is no goal. Returns true while busy.
@@ -504,7 +529,7 @@ bool Controller::step_light_(Ms now) {
     this->peek_active_ = true;
     this->peek_started_ms_ = now;
     this->peek_last_ms_ = now;
-    this->press_(KEY_LEFT, now);
+    this->press_(KEY_LEFT, now, Expect::LIGHT_ON);
     return true;
   }
 
@@ -514,7 +539,7 @@ bool Controller::step_light_(Ms now) {
   } else if (this->panel_ == Panel::MANUAL && this->setpoint_tries_ < LIGHT_MAX_TRIES) {
     this->setpoint_tries_++;
     this->log_(LogLevel::DEBUG, "Setpoint unknown: pressing up to show it");
-    this->press_(KEY_UP, now);
+    this->press_(KEY_UP, now, Expect::SETPOINT);
     return true;
   }
 
@@ -527,7 +552,7 @@ bool Controller::step_light_(Ms now) {
   if (++this->light_tries_ == LIGHT_MAX_TRIES)
     this->log_(LogLevel::WARN, "Display light: last try to turn it %s", this->saved_.light ? "on" : "off");
   this->log_(LogLevel::DEBUG, "Turning the display light %s", this->saved_.light ? "on" : "off");
-  this->press_(KEY_LEFT, now);
+  this->press_(KEY_LEFT, now, this->saved_.light ? Expect::LIGHT_ON : Expect::LIGHT_OFF);
   return true;
 }
 

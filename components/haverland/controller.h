@@ -124,13 +124,15 @@ class Controller {
   void on_stable_frame_(Ms now);
   Panel classify_(const Frame &f) const;
   Mode observed_mode_() const;
-  bool esp_acting_(Ms now) const;
+  // What a key press of the ESP should change on the panel.
+  enum class Expect : uint8_t { NOTHING, LIGHT_ON, LIGHT_OFF, SETPOINT, ANYTHING };
+  bool caused_by_esp_(Ms now);
   void step_(Ms now);
   void decide_after_start_(Ms now);
   void start_goal_(Mode mode, float setpoint, Ms now, uint8_t tries = 1);
   void finish_goal_(const char *why);
   bool step_light_(Ms now);
-  void press_(Key key, Ms now, uint32_t ms = 150);
+  void press_(Key key, Ms now, Expect expect = Expect::ANYTHING, uint32_t ms = 150);
   void remember_panel_(Ms now);
   void save_soon_(Ms now);
   void save_now_();
@@ -186,8 +188,9 @@ class Controller {
   // Display light. The wanted state (saved_.light) follows the switch and the hand: if someone
   // turns the light on or off on the panel, that becomes the wanted state. After its own
   // presses (a goal, a peek) the ESP puts the light back as wanted.
-  bool auto_press_{false};     // the key being pressed was pressed by the ESP itself
-  Ms auto_release_ms_{0};      // when the ESP last released a key of its own
+  Expect expect_{Expect::NOTHING};  // still to come, from the last press of the ESP
+  bool auto_press_{false};          // the key being pressed was pressed by the ESP itself
+  Ms auto_release_ms_{0};           // when the ESP last released a key of its own
   Ms hand_ms_{0};              // when someone last used the panel by hand
   uint8_t light_tries_{0};     // presses without the light changing; gives up at 3
   uint8_t setpoint_tries_{0};  // presses of up to read an unknown setpoint; gives up at 3

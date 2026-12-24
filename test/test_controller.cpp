@@ -529,6 +529,50 @@ TEST(flash_writes, "Flash writes: few, and none while nothing changes") {
   CHECK(r.writes == writes);
 }
 
+TEST(light_hand, "Light turned back on right after the ESP turns it off: it stays on") {
+  Rig r;
+  r.run(20);
+  r.set(21.0f);
+  r.run(100);
+  r.set(Mode::OFF);
+  r.run(20);
+  r.c->set_light(false, r.now());
+  r.run(20);
+  r.hand(KEY_POWER);  // on by hand, with the light not wanted
+  CHECK(r.run_until(30, [&r] { return r.board.on && !r.board.light; }));
+  r.run(0.7);
+  r.hand(KEY_LEFT);
+  const int presses = r.presses;
+  r.run(120);
+  CHECK(r.board.light && r.c->saved().light && r.presses == presses);
+
+  r.hand(KEY_LEFT);  // and off by hand
+  r.run(60);
+  CHECK(!r.board.light && !r.c->saved().light && r.presses == presses);
+}
+
+TEST(peek_hand, "Someone uses the panel during a peek: the light is left to them for a while") {
+  Rig r;
+  r.run(20);
+  r.set(21.0f);
+  r.run(20);
+  r.c->set_light(false, r.now());
+  r.c->set_peek(true, r.now());
+  r.run(20);
+  CHECK(!r.board.light);
+  // The setpoint is shown over the temperature, so the peek is still waiting for it.
+  CHECK(r.run_until(700, [&r] { return r.board.esp[KEY_LEFT]; }));
+  r.board.setpoint_until = r.board.us + 3000000;
+  r.run(0.4);
+  r.board.setpoint_until = 0;
+  r.hand(KEY_MANUAL);
+  const int presses = r.presses;
+  r.run(10);
+  CHECK(r.board.light && r.presses == presses);
+  r.run(20);
+  CHECK(!r.board.light);
+}
+
 // Without arguments, every test; with a word, only those with it in the name, and their log.
 int main(int argc, char **argv) {
   verbose = argc > 1;

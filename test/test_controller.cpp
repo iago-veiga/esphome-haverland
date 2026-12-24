@@ -1479,6 +1479,26 @@ TEST(light_twice, "The light turned off and back on by hand just after the ESP t
   CHECK(r.board.light && r.flash.light);
 }
 
+TEST(read_and_off, "The light turned on by hand to read it, then turned off and unplugged") {
+  for (const double t : {1.0, 3.0, 4.6, 5.5}) {
+    Rig r;
+    r.run(20);
+    r.set(22.0f);
+    r.run(20);
+    r.c->set_light(false, r.now());
+    r.run(10);
+    CHECK(r.board.on && !r.board.light && r.flash.mode == Mode::HEAT);
+    r.hand(KEY_LEFT);
+    r.run(t);
+    CHECK(r.board.light);
+    r.hand(KEY_POWER);
+    r.run(0.3);  // half a second since I/O was pressed
+    CHECK(!r.board.on);
+    r.power_cut(5);
+    CHECK(!r.run_until(30, [&r] { return r.board.on; }));
+  }
+}
+
 // Without arguments, every test; with a word, only those with it in the name, and their log. With
 // two numbers after it, the first seed and how many (the log, if it is only one).
 int main(int argc, char **argv) {

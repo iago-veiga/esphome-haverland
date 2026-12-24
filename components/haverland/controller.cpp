@@ -17,7 +17,7 @@ constexpr Ms SAVE_DELAY_MS = 3000;       // changes made on the panel: several p
 // off, sooner still, so it does not turn it on. Not at once: a mains flicker that resets the board
 // and then the ESP is not a hand.
 constexpr Ms SAVE_MODE_DELAY_MS = 1000;
-constexpr Ms SAVE_OFF_DELAY_MS = 500;
+constexpr Ms SAVE_OFF_DELAY_MS = 200;
 constexpr Ms SAVE_GOAL_DELAY_MS = 1000;  // or before the first key press, if it comes sooner
 constexpr Ms SAVE_RETRY_MS = 10000;      // after the flash could not be written
 constexpr uint8_t GOAL_MAX_SAVES = 3;    // then the goal goes on without it

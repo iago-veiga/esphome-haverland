@@ -44,9 +44,10 @@ La documentación técnica está en inglés; este resumen está en castellano.
   consigna manual. El ESP vuelve a poner el último modo y la última consigna, se hayan fijado
   desde Home Assistant o desde el panel.
 - **Si solo se reinicia el ESP** (una actualización, un fallo), la placa sigue funcionando: el
-  ESP no repone nada (solo lo hace si encuentra la placa en espera, como tras un corte de luz) y
-  deja el panel como está. Eso sí, ya no sabe la consigna manual. Muestra la última guardada y, en cuanto la pantalla está encendida en modo
-  manual, pulsa ▲ una vez (la primera pulsación solo la enseña) para leer la real.
+  ESP no repone nada y deja el panel como está, también si está apagado. Si el reinicio dejó a
+  medias un cambio pedido desde Home Assistant, lo retoma (tres intentos como mucho). Eso sí, ya
+  no sabe la consigna manual. Muestra la última guardada y, en cuanto la pantalla está encendida
+  en modo manual, pulsa ▲ una vez (la primera pulsación solo la enseña) para leer la real.
 
 Cada cambio se hace como lo haría una persona: una pulsación cada vez, comprobando el display
 antes de la siguiente.

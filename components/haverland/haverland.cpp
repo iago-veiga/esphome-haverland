@@ -2,6 +2,7 @@
 
 #include <cmath>
 
+#include <esp_system.h>
 #include <esp_timer.h>
 #include <soc/gpio_reg.h>
 #include <soc/soc.h>
@@ -94,6 +95,21 @@ bool HaverlandClimate::alarm_isr_(gptimer_handle_t timer, const gptimer_alarm_ev
   return false;
 }
 
+// Whether the ESP starts because it was without power (and the board with it). In doubt, yes: then
+// the panel decides whether there is something to restore.
+static bool started_by_power_on() {
+  switch (esp_reset_reason()) {
+    case ESP_RST_SW:  // an update, or a restart from Home Assistant
+    case ESP_RST_PANIC:
+    case ESP_RST_INT_WDT:
+    case ESP_RST_TASK_WDT:
+    case ESP_RST_WDT:
+      return false;
+    default:
+      return true;
+  }
+}
+
 void HaverlandClimate::setup() {
   // Inputs: the harness already has 10 kΩ to ground on every line.
   gpio_config_t in{};
@@ -123,6 +139,7 @@ void HaverlandClimate::setup() {
   // Own version so it does not clash with the restore preference of the Climate class.
   this->pref_ = this->make_entity_preference<Persisted>(0x48415645);  // 'HAVE'
   this->light_pref_ = this->make_entity_preference<PersistedLight>(0x4841564C);  // 'HAVL'
+  this->goal_pref_ = this->make_entity_preference<PersistedGoal>(0x48415647);  // 'HAVG'
   marsan::Saved saved;
   Persisted p;
   if (this->pref_.load(&p)) {
@@ -134,7 +151,10 @@ void HaverlandClimate::setup() {
     saved.light = lp.light != 0;
     saved.peek = lp.peek != 0;
   }
-  this->controller_.begin(saved);
+  PersistedGoal g;
+  if (this->goal_pref_.load(&g))
+    saved.goal_tries = g.tries;
+  this->controller_.begin(saved, started_by_power_on());
   this->publish_light_switches_();
 
   this->mode = climate::CLIMATE_MODE_OFF;
@@ -360,6 +380,10 @@ void HaverlandClimate::control(const climate::ClimateCall &call) {
   this->controller_.set(has_mode ? &mode : nullptr, has_setpoint ? &setpoint : nullptr, now_ms());
 }
 
+void HaverlandClimate::set_display_light(bool on) { this->controller_.set_light(on, now_ms()); }
+
+void HaverlandClimate::set_temperature_peek(bool on) { this->controller_.set_peek(on, now_ms()); }
+
 void HaverlandSwitch::write_state(bool state) {
   if (this->kind_ == LIGHT)
     this->parent_->set_display_light(state);
@@ -387,9 +411,13 @@ void HaverlandClimate::save(const marsan::Saved &saved) {
   const Persisted p{static_cast<uint8_t>(saved.mode), saved.setpoint};
   const PersistedLight lp{static_cast<uint8_t>(saved.light), static_cast<uint8_t>(saved.peek)};
   this->pref_.save(&p);
+  const PersistedGoal g{saved.goal_tries};
   this->light_pref_.save(&lp);
+  this->goal_pref_.save(&g);
   this->publish_light_switches_();
 }
+
+void HaverlandClimate::sync() { global_preferences->sync(); }
 
 void HaverlandClimate::log(marsan::LogLevel level, const char *msg) {
   switch (level) {

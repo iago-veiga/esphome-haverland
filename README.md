@@ -37,9 +37,10 @@ setpoint. The ESP puts back the last mode and setpoint (whether set from Home As
 the panel). This can be disabled with `restore_after_power_loss: false`.
 
 When only the ESP restarts (an update, a crash), the board keeps running: the ESP restores
-nothing (it only does so when it finds the board in standby, as after a power cut) and leaves
-the panel as it is. It no longer knows the manual setpoint, though. It shows the last saved one and, as soon as the display is lit in manual mode, presses
-▲ once (the first press only shows the setpoint) to read the real one.
+nothing and leaves the panel as it is, also if it is off. If the restart cut a change from Home
+Assistant short, it takes it up again (three attempts at most). It no longer knows the manual
+setpoint, though. It shows the last saved one and, as soon as the display is lit in manual mode,
+presses ▲ once (the first press only shows the setpoint) to read the real one.
 
 ## Compatibility
 

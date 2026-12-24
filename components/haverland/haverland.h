@@ -47,6 +47,10 @@ struct PersistedLight {
   uint8_t peek;   // peek at the temperature while the light is off
 } __attribute__((packed));
 
+struct PersistedGoal {
+  uint8_t tries;  // a goal is in progress, and how many times it has been started
+} __attribute__((packed));
+
 class HaverlandClimate;
 
 // Switches that belong to the climate entity: the display light and the temperature peek.
@@ -99,8 +103,8 @@ class HaverlandClimate : public climate::Climate, public Component, public marsa
   void set_temperature_peek_interval(uint32_t ms) { this->controller_.set_temperature_peek_interval(ms); }
 
   // Display light (left key) and temperature peek, from the switches.
-  void set_display_light(bool on) { this->controller_.set_light(on); }
-  void set_temperature_peek(bool on) { this->controller_.set_peek(on); }
+  void set_display_light(bool on);
+  void set_temperature_peek(bool on);
 
   // Diagnostics (haverland.press_key / haverland.set_trace actions).
   // Keys: ok, up, prog, down, manual, left, power.
@@ -111,6 +115,7 @@ class HaverlandClimate : public climate::Climate, public Component, public marsa
   void key_down(marsan::Key key, uint32_t ms) override;
   void key_up(marsan::Key key) override;
   void save(const marsan::Saved &saved) override;
+  void sync() override;
   void changed() override;
   void log(marsan::LogLevel level, const char *msg) override;
 
@@ -170,10 +175,11 @@ class HaverlandClimate : public climate::Climate, public Component, public marsa
   std::string display_published_;
   uint32_t display_published_ms_{0};
 
-  // Saved in two preferences, so the mode and setpoint one keeps its size (and its saved value)
-  // from earlier versions.
+  // Saved in several preferences, so the older ones keep their size (and their saved value) when
+  // something is added.
   ESPPreferenceObject pref_;
   ESPPreferenceObject light_pref_;
+  ESPPreferenceObject goal_pref_;
 };
 
 }  // namespace esphome::haverland

@@ -139,14 +139,14 @@ struct Rig : Host {
   bool restore = true;
   int64_t us = 1000000, boot_us = 0, flush_us = 0, esp_back_us = 0;
   std::vector<std::string> log_lines;
-  int presses = 0;
+  int presses = 0, writes = 0, crashes = 0;
 
   explicit Rig(bool boot = true) {
     if (boot)
-      start();
+      start(true);
   }
   // ESP
-  void start() {
+  void start(bool power_on) {
     ram = flash;
     boot_us = us;
     flush_us = us + 60000000;
@@ -154,11 +154,12 @@ struct Rig : Host {
     c->set_restore_after_power_loss(restore);
     c->set_temperature_timeout(900000);
     c->set_temperature_peek_interval(600000);
-    c->begin(flash);
+    c->begin(flash, power_on);
   }
   // Hangs and restarts: what had not reached the flash is lost, and the keys are released.
   void crash(double seconds = 6) {
     note("*** ESP crash ***");
+    crashes++;
     c.reset();
     for (bool &k : board.esp)
       k = false;
@@ -170,14 +171,14 @@ struct Rig : Host {
     crash(1e6);
     run(seconds);
     board.mains = true;
-    start();
+    start(true);
   }
   Ms now() const { return (us - boot_us) / 1000; }
 
   void frame() {
     board.step(us);
     if (!c && us >= esp_back_us)
-      start();
+      start(false);
     if (c && board.mains)
       c->feed(board.frame(), now());
     us += FRAME_US;
@@ -207,6 +208,13 @@ struct Rig : Host {
     board.hand[k] = false;
     run(0.05);
   }
+  // The interference of the relay closing hangs the ESP, the next n times.
+  void crash_on_relay(int n) {
+    board.on_relay_close = [this, n]() mutable {
+      if (n-- > 0)
+        crash();
+    };
+  }
   // Home Assistant
   void set(Mode m) { c->set(&m, nullptr, now()); }
   void set(float sp) { c->set(nullptr, &sp, now()); }
@@ -228,6 +236,10 @@ struct Rig : Host {
   }
   void key_up(Key key) override { board.esp[key] = false; }
   void save(const Saved &s) override { ram = s; }
+  void sync() override {
+    flash = ram;
+    writes++;
+  }
   void changed() override {}
   void log(LogLevel, const char *msg) override {
     log_lines.push_back(msg);
@@ -295,7 +307,7 @@ TEST(power_cut, "Power cut: the last mode and setpoint come back") {
 TEST(no_restore, "Power cut with the restore disabled: the board stays off") {
   Rig r(false);
   r.restore = false;
-  r.start();
+  r.start(true);
   r.run(20);
   r.set(19.5f);
   r.run(100);
@@ -323,8 +335,8 @@ TEST(light, "Display light off, peek at the temperature, light turned on by hand
   r.run(20);
   r.set(21.0f);
   r.run(20);
-  r.c->set_light(false);
-  r.c->set_peek(true);
+  r.c->set_light(false, r.now());
+  r.c->set_peek(true, r.now());
   r.run(10);
   CHECK(!r.board.light);
   r.board.room = 19.5f;
@@ -407,6 +419,114 @@ TEST(setpoint_with_off, "Off or program with a setpoint: kept for the next time 
   r.set(Mode::HEAT);
   r.run(20);
   CHECK(r.board.setpoint == 19.0f);
+}
+
+TEST(goal_resumed, "The ESP restarts halfway through a goal: it is taken up again") {
+  Rig r;
+  r.run(20);
+  r.set(20.0f);
+  r.run(20);
+  r.set(Mode::OFF);
+  r.run(20);
+  r.crash_on_relay(1);
+  r.set(Mode::AUTO);  // turns on in manual; the relay closes before it gets to the program
+  r.run(40);
+  CHECK(r.crashes == 1);
+  CHECK(r.board.on && !r.board.manual && r.c->mode() == Mode::AUTO);
+
+  r.set(Mode::OFF);
+  r.run(20);
+  r.crash_on_relay(1);
+  r.set(23.0f);
+  r.run(40);
+  CHECK(r.crashes == 2);
+  CHECK(r.board.on && r.board.manual && r.board.setpoint == 23.0f);
+
+  // Restoring after a power cut, too.
+  r.run(60);
+  r.power_cut(5);
+  r.crash_on_relay(1);
+  r.run(60);
+  CHECK(r.crashes == 4);  // the power cut counts as one
+  CHECK(r.board.on && r.board.manual && r.board.setpoint == 23.0f);
+}
+
+TEST(goal_resumed_limit, "The ESP keeps restarting: the goal is not taken up forever") {
+  Rig r;
+  r.run(20);
+  r.set(Mode::AUTO);
+  for (int i = 0; i < 10; i++) {
+    r.run_until(20, [&r] { return r.c && r.c->goal_active() && r.board.esp[KEY_POWER]; });
+    r.crash(2);
+    r.board.on = false;  // as if the key had not worked
+    r.run(3);
+  }
+  r.run(20);
+  const int presses = r.presses;
+  CHECK(r.logged("Goal given up"));
+  r.crash();
+  r.run(60);
+  CHECK(r.presses == presses && !r.c->goal_active() && r.flash.goal_tries == 0);
+}
+
+TEST(off_stays_off, "Turned off and the ESP restarts: it stays off") {
+  Rig r;
+  r.run(20);
+  r.set(21.0f);
+  r.run(100);
+  r.set(Mode::OFF);  // from Home Assistant, and a crash before the preferences are written
+  r.run(5);
+  r.crash();
+  r.run(60);
+  CHECK(!r.board.on && r.c->mode() == Mode::OFF);
+
+  // By hand, while the ESP is starting.
+  r.set(21.0f);
+  r.run(100);
+  r.crash();
+  r.run(3);
+  r.hand(KEY_POWER);
+  r.run(60);
+  CHECK(!r.board.on);
+
+  // By hand, just after it has started; and then a power cut, much later.
+  r.set(21.0f);
+  r.run(100);
+  r.crash();
+  r.run(11);
+  r.hand(KEY_POWER);
+  r.run(600);
+  r.crash();
+  r.run(60);
+  CHECK(!r.board.on);
+  r.power_cut(5);
+  r.run(60);
+  CHECK(!r.board.on && !r.board.first);
+}
+
+TEST(saved_without_changes, "The state found at start is saved, even if the display never changes") {
+  Rig r(false);
+  r.board.on = true;
+  r.board.setpoint = 20;
+  r.start(false);
+  r.run(30);
+  CHECK(r.flash.mode == Mode::HEAT && r.flash.setpoint == 20.0f);
+}
+
+TEST(flash_writes, "Flash writes: few, and none while nothing changes") {
+  Rig r;
+  r.run(20);
+  r.set(20.0f);
+  r.run(20);
+  int writes = r.writes;
+  CHECK(writes <= 3);
+  for (int i = 0; i < 8; i++)
+    r.hand(KEY_UP);
+  r.run(20);
+  CHECK(r.board.setpoint == 23.5f && r.flash.setpoint == 23.5f && r.writes == writes + 1);
+  writes = r.writes;
+  r.run(600);
+  CHECK(r.writes == writes);
 }
 
 // Without arguments, every test; with a word, only those with it in the name, and their log.

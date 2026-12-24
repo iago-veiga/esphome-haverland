@@ -50,6 +50,9 @@ struct Saved {
   float setpoint{NAN};
   bool light{true};  // the display light should be on
   bool peek{false};  // peek at the temperature while the light is off
+  // 0: no goal in progress. If the ESP restarts halfway, the goal is taken up again; this counts
+  // the attempts.
+  uint8_t goal_tries{0};
 };
 
 enum class LogLevel : uint8_t { WARN, INFO, DEBUG };
@@ -59,7 +62,8 @@ class Host {
  public:
   virtual void key_down(Key key, uint32_t ms) = 0;  // press it, to be released after ms
   virtual void key_up(Key key) = 0;
-  virtual void save(const Saved &saved) = 0;
+  virtual void save(const Saved &saved) = 0;  // may take a while to reach the flash
+  virtual void sync() = 0;                    // to the flash, now
   virtual void changed() = 0;  // something to publish
   virtual void log(LogLevel level, const char *msg) = 0;
 
@@ -83,7 +87,12 @@ class Controller {
   uint32_t temperature_timeout() const { return this->temperature_timeout_ms_; }
   uint32_t temperature_peek_interval() const { return this->peek_interval_ms_; }
 
-  void begin(const Saved &saved) { this->saved_ = saved; }
+  // power_on: the ESP starts because it was without power. As it is fed from the radiator, the
+  // board was too. After a crash, a watchdog or an update, the board has kept running.
+  void begin(const Saved &saved, bool power_on) {
+    this->saved_ = saved;
+    this->power_lost_ = power_on;
+  }
 
   // A frame read from the panel, in order.
   void feed(const Frame &f, Ms now);
@@ -93,8 +102,8 @@ class Controller {
 
   // Requests. set: null what the caller did not ask for.
   void set(const Mode *mode, const float *setpoint, Ms now);
-  void set_light(bool on);
-  void set_peek(bool on);
+  void set_light(bool on, Ms now);
+  void set_peek(bool on, Ms now);
   void press_key(Key key, uint32_t ms, Ms now);
   void set_trace(bool on) { this->trace_ = on; }
 
@@ -117,11 +126,14 @@ class Controller {
   Mode observed_mode_() const;
   bool esp_acting_(Ms now) const;
   void step_(Ms now);
-  void start_goal_(Mode mode, float setpoint, Ms now);
+  void decide_after_start_(Ms now);
+  void start_goal_(Mode mode, float setpoint, Ms now, uint8_t tries = 1);
   void finish_goal_(const char *why);
   bool step_light_(Ms now);
   void press_(Key key, Ms now, uint32_t ms = 150);
-  void remember_(Mode mode, float setpoint);
+  void remember_panel_(Ms now);
+  void save_soon_(Ms now);
+  void save_now_();
   void log_(LogLevel level, const char *fmt, ...) __attribute__((format(printf, 3, 4)));
 
   Host *host_;
@@ -150,7 +162,8 @@ class Controller {
   std::string display_text_;
   bool no_power_{true};
   Ms power_back_ms_{0};
-  bool pending_restore_{false};
+  bool starting_{false};    // the scan is back: decide whether there is something to restore
+  bool power_lost_{false};  // the board has been without mains since the last decision
   // After a goal is given up, what the panel shows is not what the user wants: do not save it
   // until someone changes the panel (it leaves held_panel_) or a new goal arrives.
   bool hold_persist_{false};
@@ -168,6 +181,7 @@ class Controller {
   Ms release_ms_{0};
 
   Saved saved_;
+  Ms sync_ms_{0};  // when to write it to the flash; 0 = nothing to write
 
   // Display light. The wanted state (saved_.light) follows the switch and the hand: if someone
   // turns the light on or off on the panel, that becomes the wanted state. After its own

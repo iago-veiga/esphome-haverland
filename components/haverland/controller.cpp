@@ -11,6 +11,10 @@ constexpr Ms GOAL_TIMEOUT_MS = 90000;
 constexpr uint16_t GOAL_MAX_PRESSES = 100;
 constexpr Ms RESTORE_DELAY_MS = 3000;    // after mains returns, before restoring
 constexpr Ms RESTORE_DECIDE_MS = 15000;  // longest wait for a known panel state
+constexpr uint8_t GOAL_MAX_TRIES = 3;    // times a goal is started, if the ESP keeps restarting
+// Changes made on the panel reach the flash after this long: several presses in a row are one
+// write, and a mains flicker that resets the board and then the ESP is not taken for a hand.
+constexpr Ms SAVE_DELAY_MS = 5000;
 constexpr uint32_t PROG_LONG_MS = 2100;  // PROG held this long opens the menu
 constexpr Ms SETTLE_MS = 2000;           // after the ESP's own press, before trusting the panel
 constexpr Ms HAND_IDLE_MS = 15000;       // after someone uses the panel, before fixing the light
@@ -77,6 +81,7 @@ void Controller::tick(Ms now, bool scanning) {
   if (!scanning && !this->no_power_) {
     this->log_(LogLevel::WARN, "No display scan: the board has no mains");
     this->no_power_ = true;
+    this->power_lost_ = true;
     this->panel_ = Panel::NO_POWER;
     this->tracker_.reset();
     this->relay_ = this->demand_ = this->demand_dot_ = false;
@@ -88,7 +93,7 @@ void Controller::tick(Ms now, bool scanning) {
     this->log_(LogLevel::INFO, "Display scan detected: the board has mains");
     this->no_power_ = false;
     this->power_back_ms_ = now;
-    this->pending_restore_ = this->restore_after_power_loss_;
+    this->starting_ = true;
   }
 
   // The panel reading goes stale while the radiator is off: drop it after the timeout.
@@ -101,6 +106,11 @@ void Controller::tick(Ms now, bool scanning) {
   }
 
   this->step_(now);
+  this->remember_panel_(now);
+  if (this->sync_ms_ != 0 && now >= this->sync_ms_) {
+    this->sync_ms_ = 0;
+    this->host_->sync();
+  }
 }
 
 Panel Controller::classify_(const Frame &f) const {
@@ -169,7 +179,7 @@ void Controller::on_stable_frame_(Ms now) {
     if (wanted != this->saved_.light) {
       this->log_(LogLevel::INFO, "Display light turned %s on the panel", wanted ? "on" : "off");
       this->saved_.light = wanted;
-      this->host_->save(this->saved_);
+      this->save_soon_(now);
     }
   }
 
@@ -179,15 +189,6 @@ void Controller::on_stable_frame_(Ms now) {
 
   if (this->hold_persist_ && this->panel_ != this->held_panel_ && this->panel_ != Panel::NO_POWER)
     this->hold_persist_ = false;  // someone changed the panel by hand
-
-  // Changes made on the panel are remembered too, to restore them after a power cut, except
-  // right after mains returns (the board starts in standby by itself).
-  if (!this->goal_active_ && !this->pending_restore_ && !this->hold_persist_ && now - this->power_back_ms_ > 10000 &&
-      (this->panel_ == Panel::STANDBY || lit(this->panel_))) {
-    // After the ESP restarts the setpoint stays unknown until the panel shows it: keep the saved one.
-    const bool known = m == Mode::HEAT && !std::isnan(this->setpoint_);
-    this->remember_(m, known ? this->setpoint_ : this->saved_.setpoint);
-  }
 
   this->host_->changed();
 }
@@ -262,34 +263,62 @@ void Controller::set(const Mode *mode, const float *setpoint, Ms now) {
     sp = std::isnan(this->saved_.setpoint) ? this->setpoint_ : this->saved_.setpoint;
   }
 
-  this->pending_restore_ = false;
+  this->starting_ = this->power_lost_ = false;
   this->hold_persist_ = false;
+  this->saved_.mode = m;
+  this->saved_.setpoint = sp;
   this->start_goal_(m, sp, now);
   this->log_(LogLevel::INFO, "Goal: mode %s, setpoint %.1f", mode_name(m), this->goal_setpoint_);
-  this->remember_(m, sp);
   this->host_->changed();
 }
 
-void Controller::start_goal_(Mode mode, float setpoint, Ms now) {
+void Controller::start_goal_(Mode mode, float setpoint, Ms now, uint8_t tries) {
   this->goal_mode_ = mode;
   this->goal_setpoint_ = mode == Mode::HEAT ? setpoint : NAN;
   this->goal_active_ = true;
   this->goal_started_ms_ = now;
   this->goal_presses_ = 0;
+  // In the flash before the first key press: turning on closes the relay, and the interference
+  // can restart the ESP.
+  this->saved_.goal_tries = tries;
+  this->save_now_();
 }
 
 void Controller::finish_goal_(const char *why) {
   this->log_(LogLevel::INFO, "Goal finished (%s): panel %s, setpoint %.1f", why, this->panel_name(), this->setpoint_);
   this->goal_active_ = false;
+  this->saved_.goal_tries = 0;
+  this->save_now_();
   this->host_->changed();
 }
 
-void Controller::remember_(Mode mode, float setpoint) {
-  if (mode == this->saved_.mode && same(setpoint, this->saved_.setpoint))
+// What the panel shows is what a power cut has to bring back, whoever changed it, unless it is
+// not known yet or it is not what was asked for.
+void Controller::remember_panel_(Ms now) {
+  if (this->goal_active_ || this->starting_ || this->no_power_ || this->hold_persist_)
     return;
-  this->saved_.mode = mode;
-  this->saved_.setpoint = setpoint;
+  if (this->panel_ != Panel::STANDBY && this->panel_ != Panel::DISPLAY_OFF && !lit(this->panel_))
+    return;
+  const Mode m = this->observed_mode_();
+  // After the ESP restarts the setpoint stays unknown until the panel shows it: keep the saved one.
+  const bool known = m == Mode::HEAT && !std::isnan(this->setpoint_);
+  const float sp = known ? this->setpoint_ : this->saved_.setpoint;
+  if (m == this->saved_.mode && same(sp, this->saved_.setpoint))
+    return;
+  this->saved_.mode = m;
+  this->saved_.setpoint = sp;
+  this->save_soon_(now);
+}
+
+void Controller::save_soon_(Ms now) {
   this->host_->save(this->saved_);
+  this->sync_ms_ = now + SAVE_DELAY_MS;
+}
+
+void Controller::save_now_() {
+  this->host_->save(this->saved_);
+  this->sync_ms_ = 0;
+  this->host_->sync();
 }
 
 void Controller::press_(Key key, Ms now, uint32_t ms) {
@@ -314,28 +343,54 @@ void Controller::press_key(Key key, uint32_t ms, Ms now) {
   this->auto_press_ = false;  // counts as a press by hand
 }
 
+// The scan is back, because the ESP has started or because the board was without mains.
+//
+// After a power cut the board comes back in standby: put back the last known state. If only the
+// ESP restarted, the board kept running and what it shows is right, also when it is off: turning
+// it on then would undo what someone did on the panel. The exception is a goal the restart cut
+// short, which is taken up again.
+void Controller::decide_after_start_(Ms now) {
+  if (this->no_power_ || now - this->power_back_ms_ <= RESTORE_DELAY_MS)
+    return;
+  if ((this->panel_ == Panel::UNKNOWN || this->panel_ == Panel::NO_POWER) &&
+      now - this->power_back_ms_ < RESTORE_DECIDE_MS)
+    return;  // the panel state is not known yet
+  const bool board_reset =
+      this->power_lost_ && (this->panel_ == Panel::STANDBY || this->panel_ == Panel::FIRST_START);
+  this->starting_ = this->power_lost_ = false;
+  if (this->goal_active_)
+    return;  // the power cut caught it halfway: it goes on
+
+  const Mode mode = this->saved_.mode;
+  if (board_reset) {
+    if (this->restore_after_power_loss_ && mode != Mode::OFF) {
+      this->log_(LogLevel::INFO, "Mains is back: restoring mode %s", mode_name(mode));
+      this->start_goal_(mode, this->saved_.setpoint, now);
+      return;
+    }
+  } else if (this->saved_.goal_tries >= GOAL_MAX_TRIES) {
+    this->log_(LogLevel::WARN, "Goal given up: the ESP restarted %u times on the way", this->saved_.goal_tries);
+    this->hold_persist_ = true;  // see step_()
+    this->held_panel_ = this->panel_;
+  } else if (this->saved_.goal_tries != 0) {
+    this->log_(LogLevel::INFO, "The ESP restarted halfway: taking up the goal again (mode %s)", mode_name(mode));
+    this->start_goal_(mode, this->saved_.setpoint, now, this->saved_.goal_tries + 1);
+    return;
+  } else {
+    this->log_(LogLevel::INFO, "Board already running (panel %s): nothing to restore", this->panel_name());
+  }
+  if (this->saved_.goal_tries != 0) {
+    this->saved_.goal_tries = 0;
+    this->save_now_();
+  }
+}
+
 void Controller::step_(Ms now) {
   if (this->key_down_ || now < this->next_action_ms_)
     return;
 
-  // After a power cut the board comes back in standby: put back the last known state.
-  // The ESP also starts as if mains had just returned, but when only the ESP restarted (an OTA,
-  // a crash) the board kept running: then there is nothing to put back, and doing it would undo
-  // what was changed on the panel while the ESP was starting.
-  if (this->pending_restore_ && !this->no_power_ && now - this->power_back_ms_ > RESTORE_DELAY_MS) {
-    const bool board_reset = this->panel_ == Panel::STANDBY || this->panel_ == Panel::FIRST_START;
-    if (!board_reset && (this->panel_ == Panel::UNKNOWN || this->panel_ == Panel::NO_POWER) &&
-        now - this->power_back_ms_ < RESTORE_DECIDE_MS)
-      return;  // the panel state is not known yet
-    this->pending_restore_ = false;
-    if (!board_reset) {
-      this->log_(LogLevel::INFO, "Board already running (panel %s): nothing to restore", this->panel_name());
-    } else if (this->saved_.mode != Mode::OFF) {
-      this->log_(LogLevel::INFO, "Mains is back: restoring mode %s", mode_name(this->saved_.mode));
-      this->start_goal_(this->saved_.mode, this->saved_.setpoint, now);
-    }
-  }
-
+  if (this->starting_)
+    this->decide_after_start_(now);
   if (!this->goal_active_) {
     this->step_light_(now);
     return;
@@ -403,7 +458,7 @@ bool Controller::esp_acting_(Ms now) const {
 
 // One step towards the wanted light, when there is no goal. Returns true while busy.
 bool Controller::step_light_(Ms now) {
-  if (this->no_power_ || this->pending_restore_)
+  if (this->no_power_ || this->starting_)
     return false;
   const bool is_lit = lit(this->panel_);
   const bool dark = this->panel_ == Panel::DISPLAY_OFF;
@@ -476,19 +531,19 @@ bool Controller::step_light_(Ms now) {
   return true;
 }
 
-void Controller::set_light(bool on) {
+void Controller::set_light(bool on, Ms now) {
   this->log_(LogLevel::INFO, "Display light: %s", on ? "on" : "off");
   this->saved_.light = on;
   this->light_tries_ = 0;
   this->hand_ms_ = 0;  // an explicit request: do not wait for the panel to be idle
-  this->host_->save(this->saved_);
+  this->save_soon_(now);
   this->host_->changed();
 }
 
-void Controller::set_peek(bool on) {
+void Controller::set_peek(bool on, Ms now) {
   this->log_(LogLevel::INFO, "Temperature peek: %s", on ? "on" : "off");
   this->saved_.peek = on;
-  this->host_->save(this->saved_);
+  this->save_soon_(now);
   this->host_->changed();
 }
 

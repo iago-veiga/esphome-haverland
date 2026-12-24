@@ -7,6 +7,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <memory>
+#include <random>
 
 #include "board.h"
 #include "haverland.h"
@@ -17,6 +18,7 @@ using haverland::HaverlandSwitch;
 
 Sim sim;
 static bool verbose = false;
+static unsigned first_seed = 1, seeds = 100;  // of the random test
 static int failures = 0;
 #define CHECK(cond)                                                 \
   do {                                                              \
@@ -213,23 +215,25 @@ TEST(old_flash, "The flash as v0.2.6 left it, without the goal") {
   CHECK(e.board.on && e.board.setpoint == 21.0f);
 }
 
-TEST(half_written, "The mode did not reach the flash, but the goal did: the goal counts") {
+TEST(old_goal, "Back to v0.2.6 with a goal pending, turned off, and forward again: it stays off") {
   Esp e;
   e.run(20);
-  e.board.on_relay_close = [&e] {
-    sim.nvs[0x48415645][0] = climate::CLIMATE_MODE_OFF;
-    e.board.on_relay_close = nullptr;
-    e.start(ESP_RST_INT_WDT);
-  };
-  e.set(climate::CLIMATE_MODE_AUTO);
-  e.run(40);
-  CHECK(e.board.on && !e.board.manual && e.c->mode == climate::CLIMATE_MODE_AUTO);
+  e.set(25.0f);
+  e.run(1);
+  CHECK(sim.nvs.at(0x48415647)[0] == 1);
+  sim.nvs.at(0x48415645)[0] = climate::CLIMATE_MODE_OFF;  // v0.2.6 does not know about the goal
+  e.board.power_cut();
+  e.board.mains = true;
+  e.start(ESP_RST_POWERON);
+  e.run(20);
+  CHECK(!e.board.on);
 }
 
 TEST(flash_fails, "A failed write to the flash is tried again") {
   Esp e;
   e.run(20);
   e.set(22.0f);
+  e.run(1);
   sim.nvs_fails = true;
   e.run(20);
   CHECK(sim.nvs[0x48415647][0] == 1 && e.warnings.find("flash") != std::string::npos);
@@ -264,6 +268,104 @@ TEST(blocked_frames, "After the main loop is held up, the frames that were waiti
   e.set(climate::CLIMATE_MODE_OFF);
   CHECK(!e.run_until(10, [&e] { return e.board.on; }));
   CHECK(e.c->mode == climate::CLIMATE_MODE_OFF);
+}
+
+TEST(blocked_off, "Turned off by hand with the loop held up, and then off from Home Assistant") {
+  for (double before = 0; before < 0.7; before += 0.05) {
+    Esp e;
+    e.board.on = true;
+    e.run(20);
+    e.blocked = true;
+    e.run(before);
+    e.hand(KEY_POWER);
+    e.blocked = false;
+    e.set(climate::CLIMATE_MODE_OFF);
+    CHECK(!e.run_until(5, [&e] { return e.board.on; }));  // not even for a moment
+  }
+}
+
+TEST(blocked_on, "Turned on by hand with the loop held up, and then off from Home Assistant") {
+  Esp e;
+  e.run(20);
+  e.blocked = true;
+  e.hand(KEY_POWER);
+  e.blocked = false;
+  e.set(climate::CLIMATE_MODE_OFF);
+  e.run(10);
+  CHECK(!e.board.on);
+}
+
+TEST(muted_off, "Turned off by hand with D1 muted, and then off from Home Assistant") {
+  Esp e;
+  e.board.on = true;
+  e.run(20);
+  for (int i = 0; i < 30; i++) {
+    sim.us += 50;
+    e.edge();
+  }
+  e.blocked = true;
+  e.hand(KEY_POWER);
+  e.blocked = false;
+  CHECK(!e.board.on && !sim.d1_enabled);
+  e.set(climate::CLIMATE_MODE_OFF);
+  CHECK(!e.run_until(5, [&e] { return e.board.on; }));
+}
+
+TEST(cut_blocked, "A whole power cut of the board with the loop held up") {
+  Esp e;
+  e.board.on = true;
+  e.run(20);
+  e.blocked = true;
+  e.board.power_cut();
+  e.run(0.5);
+  e.board.mains = true;
+  e.run(0.2);
+  e.blocked = false;
+  e.run(20);
+  CHECK(e.board.on);
+}
+
+TEST(no_scan_crash, "After a crash D1 takes long to come, and someone turns it off meanwhile") {
+  Esp e;
+  e.run(20);
+  e.set(25.0f);
+  CHECK(e.run_until(2, [&e] { return e.board.relay; }));
+  e.start(ESP_RST_TASK_WDT);
+  sim.d1_enabled = false;
+  e.run(0.5);
+  e.hand(KEY_POWER);
+  e.run(2);
+  CHECK(!e.board.on && e.panel.state == "no mains");
+  sim.d1_enabled = true;
+  e.run(20);
+  CHECK(!e.board.on);
+}
+
+TEST(noisy_cut, "Noise on D1 during a power cut, with an order waiting for mains") {
+  Esp e;
+  e.c->set_restore_after_power_loss(false);
+  e.run(20);
+  e.board.power_cut();
+  e.run(1);
+  e.set(20.0f);
+  e.edge();
+  e.run(1);
+  e.board.mains = true;
+  e.run(20);
+  CHECK(e.board.on && e.board.setpoint == 20.0f);
+}
+
+TEST(same_key, "A timer that comes late does not cut short another press of the same key") {
+  Esp e;
+  e.board.on = true;
+  e.run(20);
+  e.timers_late_us = 75000;
+  e.c->press_key("prog", 150);
+  e.run(0.2);
+  e.timers_late_us = 0;
+  e.c->press_key("prog", 2100);
+  e.run(2.2);
+  CHECK(e.board.menu);
 }
 
 TEST(late_timer, "A timer that comes late does not release the next key") {
@@ -346,8 +448,80 @@ TEST(filters, "Sensors with a filter: each reading is published once") {
   CHECK(e.power.published.size() == 1 && e.power.state == 1135.0f);
 }
 
+TEST(last_word, "After the loop held up, noise, power cuts and restarts, the last order is obeyed") {
+  for (unsigned seed = first_seed; seed < first_seed + seeds; seed++) {
+    std::mt19937 rnd(seed);
+    const auto pick = [&rnd](int n) { return (int) (rnd() % n); };
+    static const climate::ClimateMode MODES[] = {climate::CLIMATE_MODE_OFF, climate::CLIMATE_MODE_HEAT,
+                                                 climate::CLIMATE_MODE_AUTO};
+    static const double GAPS[] = {0.02, 0.1, 0.4, 1, 3, 10};
+    const int before = failures;
+    Esp e;
+    e.run(pick(8));
+    for (int i = 0; i < 15; i++) {
+      switch (pick(8)) {
+        case 0: case 1:
+          e.set(MODES[pick(3)]);
+          break;
+        case 2:
+          e.set(5.0f + pick(55) * 0.5f);
+          break;
+        case 3:
+          e.hand((Key) pick(KEY_COUNT));
+          break;
+        case 4:
+          e.blocked = true;
+          break;
+        case 5:  // noise on D1
+          for (int n = pick(40); n > 0; n--)
+            sim.us += 50, e.edge();
+          break;
+        case 6:  // the board loses its mains, or only the scan does
+          (pick(2) ? e.board.power_cut() : (void) 0);
+          sim.d1_enabled = false;
+          e.run(GAPS[pick(6)]);
+          e.board.mains = sim.d1_enabled = true;
+          break;
+        case 7:
+          e.board.on_relay_close = nullptr;
+          if (pick(2))
+            e.start(pick(2) ? ESP_RST_INT_WDT : ESP_RST_POWERON);
+          break;
+      }
+      e.run(GAPS[pick(6)]);
+      e.blocked = e.blocked && pick(3) != 0;
+    }
+    if (pick(2))
+      e.hand(KEY_POWER);
+    e.run(0.2);
+    e.blocked = false;  // the last frames may still be in the queue
+    const climate::ClimateMode m = MODES[pick(3)];
+    const float sp = 15.0f + pick(20) * 0.5f;
+    if (m == climate::CLIMATE_MODE_HEAT)
+      e.set(sp);
+    else
+      e.set(m);
+    if (m == climate::CLIMATE_MODE_OFF && !e.board.on)
+      CHECK(!e.run_until(5, [&e] { return e.board.on; }));  // not even for a moment
+    e.run(60);
+    CHECK(e.board.on == (m != climate::CLIMATE_MODE_OFF) && !e.board.menu && e.c->mode == m);
+    CHECK(m != climate::CLIMATE_MODE_HEAT || (e.board.manual && e.board.setpoint == sp));
+    CHECK(m != climate::CLIMATE_MODE_AUTO || !e.board.manual);
+    for (int k = 0; k < KEY_COUNT; k++)
+      CHECK(!e.board.esp[k]);
+    if (failures != before) {
+      std::printf("  seed %u\n", seed);
+      break;
+    }
+  }
+}
+
+// Without arguments, every test; with a word, only those with it in the name, and their log. With
+// two numbers after it, the first seed and how many (the log, if it is only one).
 int main(int argc, char **argv) {
-  verbose = argc > 1;
+  if (argc == 4)
+    first_seed = std::strtoul(argv[2], nullptr, 10), seeds = std::strtoul(argv[3], nullptr, 10);
+  verbose = argc == 2 || seeds == 1;
   std::printf("The component against a simulated panel\n");
   for (const Test &t : tests()) {
     if (argc > 1 && !std::strstr(t.name, argv[1]))

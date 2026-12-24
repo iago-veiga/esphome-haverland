@@ -50,12 +50,8 @@ struct PersistedLight {
   uint8_t peek;   // peek at the temperature while the light is off
 } __attribute__((packed));
 
-// A goal in progress, or given up, with what was asked for: the rest is in another preference, and
-// one of the two may not reach the flash.
 struct PersistedGoal {
-  uint8_t tries;  // marsan::Saved::goal_tries
-  uint8_t mode;
-  float setpoint;
+  uint8_t tries;  // marsan::Saved::goal_tries; what was asked for is in Persisted
 } __attribute__((packed));
 
 class HaverlandClimate;
@@ -149,6 +145,7 @@ class HaverlandClimate : public climate::Climate, public Component, public marsa
   struct KeyOutput {
     gpio_num_t gpio;
     esp_timer_handle_t release_timer{nullptr};
+    std::atomic<uint32_t> release_ms{0};  // when the current press ends
   };
   KeyOutput keys_[marsan::KEY_COUNT] = {{GPIO_NUM_1},  {GPIO_NUM_2},  {GPIO_NUM_42}, {GPIO_NUM_41},
                                         {GPIO_NUM_40}, {GPIO_NUM_39}, {GPIO_NUM_21}};
@@ -173,6 +170,7 @@ class HaverlandClimate : public climate::Climate, public Component, public marsa
   bool scan_{false};
   std::atomic<uint32_t> bad_period_{0};
   std::atomic<uint32_t> max_gap_us_{0};  // longest gap between D1 edges since last logged
+  std::atomic<bool> cut_{false};         // a gap as long as a power cut, maybe with loop() held up
   // Noise on D1: edges closer than a frame can be. A burst disables the interrupt for a while
   // instead of starving the CPU (interrupt watchdog).
   std::atomic<uint32_t> noise_edges_{0};

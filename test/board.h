@@ -72,7 +72,7 @@ struct Board {
         repeat_at[k] += 200000;
         hit(k, true);
       }
-      if (down && k == KEY_PROG && us - since[k] >= 2000000 && on && !menu)
+      if (down && k == KEY_PROG && us - since[k] >= 2000000 && on && !menu && !dead_keys)
         menu = true, since[k] = INT64_MAX / 2;
       was[k] = down;
     }

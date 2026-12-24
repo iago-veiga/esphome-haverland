@@ -54,7 +54,8 @@ La documentación técnica está en inglés; este resumen está en castellano.
   lo que se repone tras un corte de luz.
 
 Cada cambio se hace como lo haría una persona: una pulsación cada vez, comprobando el display
-antes de la siguiente. Si no puede leer el panel, el ESP no pulsa nada.
+antes de la siguiente. Si no puede leer el panel, el ESP no pulsa nada (salvo con la acción
+`haverland.press_key`, que es de diagnóstico).
 
 ## Compatibilidad
 

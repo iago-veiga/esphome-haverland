@@ -132,6 +132,8 @@ class Controller {
  protected:
   void on_stable_frame_(Ms now);
   void on_hand_(Panel prev, bool setpoint_touched, Ms now);
+  void on_goal_change_(Panel prev, Ms prev_ms, float prev_setpoint, Ms now);
+  void scan_back_(Ms now);
   Panel classify_(const Frame &f) const;
   Mode observed_mode_() const;
   // What a key press of the ESP should change on the panel.
@@ -144,11 +146,12 @@ class Controller {
   void finish_goal_(const char *why, Ms now, uint8_t tries = 0);
   bool step_light_(Ms now);
   void press_(Key key, Expect expect = Expect::NOTHING, uint32_t ms = 150);
+  void press_for_goal_(Key key, Ms now, uint32_t ms = 150);
   bool given_up_() const { return this->saved_.goal_tries == GOAL_GIVEN_UP; }
   bool adopt_panel_();
   void remember_panel_(Ms now);
   void store_(Ms now, Ms delay);
-  void sync_(Ms now);
+  bool sync_(Ms now);
   void log_(LogLevel level, const char *fmt, ...) __attribute__((format(printf, 3, 4)));
 
   Host *host_;
@@ -182,24 +185,29 @@ class Controller {
   Ms power_back_ms_{0};
   bool starting_{false};    // the scan is back: decide whether there is something to restore
   bool power_lost_{false};  // the board has been without mains since the last decision
-  bool hand_starting_{false};  // someone has changed the panel since the scan came back
 
   // Pending goal (from Home Assistant or after a power cut)
   bool goal_active_{false};
   Mode goal_mode_{Mode::OFF};
   float goal_setpoint_{NAN};
-  Ms goal_started_ms_{0};
+  Ms goal_ms_{0};           // when it was asked for: what was read or done before does not count
+  Ms goal_deadline_ms_{0};  // given up after this
   uint16_t goal_presses_{0};
-  bool goal_seen_on_{false};  // the radiator has been on since the goal was set
+  uint8_t goal_frames_{0};  // frames read since the goal was set, up to those of a stable reading
+  uint8_t goal_saves_{0};   // times it has been written to the flash before a key press
+  bool goal_seen_on_{false};   // the radiator has been on since the goal was set
   bool power_pending_{false};  // the ESP has pressed I/O and the panel has not changed yet
+  uint8_t on_frames_{0};       // frames in a row that show the radiator on
+  Ms on_ms_{0};                // when the last of them was read
   Ms next_action_ms_{0};
   bool key_down_{false};
   Key key_{KEY_OK};
   Ms release_ms_{0};
 
   Saved saved_;
-  Saved written_;  // what the flash has
-  Ms sync_ms_{0};  // when to write it to the flash; 0 = nothing to write
+  Saved written_;       // the last one written to the flash
+  bool dirty_{false};   // another one has been handed over since then
+  Ms sync_ms_{0};       // when to write it to the flash; 0 = nothing to write
 
   // Display light. The wanted state (saved_.light) follows the switch and the hand: if someone
   // turns the light on or off on the panel, that becomes the wanted state. After its own

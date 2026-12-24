@@ -15,6 +15,7 @@ namespace esphome::haverland {
 static const char *const TAG = "haverland";
 
 static constexpr marsan::Ms NO_SCAN_MS = 300;        // no D1 edges = no mains
+static constexpr int QUEUE_FRAMES = 64;             // 0.8 s
 static constexpr uint32_t NOISE_GAP_US = 5000;      // D1 edges closer than this are noise
 static constexpr uint32_t NOISE_BURST = 20;         // noise edges in a row that mute D1
 static constexpr uint32_t MUTE_MS = 100;            // how long D1 stays muted after a burst
@@ -52,6 +53,8 @@ void HaverlandClimate::d1_isr_(void *arg) {
     self->burst_ = 0;
     if (gap > self->max_gap_us_.load(std::memory_order_relaxed))
       self->max_gap_us_.store(gap, std::memory_order_relaxed);
+    if (gap >= NO_SCAN_MS * 1000)
+      self->cut_.store(true, std::memory_order_relaxed);
   }
   self->last_edge_t_ = t0;
 
@@ -156,18 +159,20 @@ void HaverlandClimate::setup() {
     saved.peek = lp.peek != 0;
   }
   PersistedGoal g;
-  if (this->goal_pref_.load(&g) && g.tries != 0) {
+  if (this->goal_pref_.load(&g))
     saved.goal_tries = g.tries;
-    saved.mode = static_cast<marsan::Mode>(g.mode);
-    saved.setpoint = g.setpoint;
-  }
   this->controller_.begin(saved, started_by_power_on());
   this->publish_light_switches_();
 
   this->mode = climate::CLIMATE_MODE_OFF;
   this->action = climate::CLIMATE_ACTION_OFF;
   this->target_temperature = saved.setpoint;
-  this->queue_ = xQueueCreate(64, sizeof(RawFrame));
+  this->queue_ = xQueueCreate(QUEUE_FRAMES, sizeof(RawFrame));
+  if (this->queue_ == nullptr) {
+    ESP_LOGE(TAG, "Could not create the frame queue");
+    this->mark_failed();
+    return;
+  }
   if (this->room_sensor_ != nullptr)
     this->room_sensor_->add_on_state_callback([this](float) { this->publish_climate_(); });
 
@@ -271,17 +276,25 @@ void HaverlandClimate::loop() {
     } else if (now - this->muted_ms_ >= MUTE_MS) {
       this->muted_ms_ = 0;
       this->burst_ = 0;
+      this->last_edge_t_ = 0;  // the time muted is not a gap in the scan
       this->d1_muted_.store(false, std::memory_order_relaxed);
       this->last_edge_ms_.store(now, std::memory_order_relaxed);  // not a power cut
       gpio_intr_enable(static_cast<gpio_num_t>(this->pins_.d1));
     }
   }
 
+  // Without mains, or if it went and came back since the last time, what is in the queue does not
+  // count.
   const bool scanning = this->scanning_(now64);
-  if (!scanning)
-    xQueueReset(this->queue_);  // from before the power cut
+  const bool cut = this->cut_.exchange(false, std::memory_order_relaxed);
+  if (!scanning || cut) {
+    xQueueReset(this->queue_);
+    if (scanning)
+      this->controller_.tick(now64, false);
+  }
+  // All of them, before deciding anything: the last ones are what the panel shows now.
   RawFrame r;
-  for (int n = 0; n < 16 && xQueueReceive(this->queue_, &r, 0) == pdTRUE; n++) {
+  for (int n = 0; n < QUEUE_FRAMES && xQueueReceive(this->queue_, &r, 0) == pdTRUE; n++) {
     marsan::Frame f;
     if (!marsan::assemble(this->pins_, r.a, r.b, f)) {
       this->frames_bad_++;
@@ -430,14 +443,19 @@ void HaverlandClimate::press_key(const std::string &name, uint32_t ms) {
 // ---------------------------------------------------------------------------------------------
 marsan::Ms HaverlandClimate::key_down(marsan::Key key, uint32_t ms) {
   KeyOutput &out = this->keys_[key];
+  out.release_ms.store((uint32_t) now_ms() + ms);
   gpio_set_level(out.gpio, 1);
   if (out.release_timer != nullptr)
     esp_timer_start_once(out.release_timer, ms * 1000ULL);
   return now_ms();
 }
 
-// From the timer task.
-void HaverlandClimate::release_key_(void *arg) { gpio_set_level(static_cast<KeyOutput *>(arg)->gpio, 0); }
+// From the timer task. If it comes so late that the key is down again, that press is not its own.
+void HaverlandClimate::release_key_(void *arg) {
+  auto *out = static_cast<KeyOutput *>(arg);
+  if ((int32_t) ((uint32_t) now_ms() - out->release_ms.load()) >= 0)
+    gpio_set_level(out->gpio, 0);
+}
 
 // The controller has seen that the time is up. The timer has normally released the key by now.
 void HaverlandClimate::key_up(marsan::Key key) {
@@ -450,7 +468,7 @@ void HaverlandClimate::key_up(marsan::Key key) {
 void HaverlandClimate::save(const marsan::Saved &saved) {
   const Persisted p{static_cast<uint8_t>(saved.mode), saved.setpoint};
   const PersistedLight lp{static_cast<uint8_t>(saved.light), static_cast<uint8_t>(saved.peek)};
-  const PersistedGoal g{saved.goal_tries, p.mode, saved.setpoint};
+  const PersistedGoal g{saved.goal_tries};
   this->pref_.save(&p);
   this->light_pref_.save(&lp);
   this->goal_pref_.save(&g);

@@ -48,8 +48,12 @@ struct PersistedLight {
   uint8_t peek;   // peek at the temperature while the light is off
 } __attribute__((packed));
 
+// A goal in progress, or given up, with what was asked for: the rest is in another preference, and
+// one of the two may not reach the flash.
 struct PersistedGoal {
-  uint8_t tries;  // a goal is in progress, and how many times it has been started
+  uint8_t tries;  // marsan::Saved::goal_tries
+  uint8_t mode;
+  float setpoint;
 } __attribute__((packed));
 
 class HaverlandClimate;
@@ -113,10 +117,10 @@ class HaverlandClimate : public climate::Climate, public Component, public marsa
   void set_trace(bool on) { this->controller_.set_trace(on); }
 
   // marsan::Host: what the controller asks for.
-  void key_down(marsan::Key key, uint32_t ms) override;
+  marsan::Ms key_down(marsan::Key key, uint32_t ms) override;
   void key_up(marsan::Key key) override;
   void save(const marsan::Saved &saved) override;
-  void sync() override;
+  bool sync() override;
   void changed() override;
   void log(marsan::LogLevel level, const char *msg) override;
 

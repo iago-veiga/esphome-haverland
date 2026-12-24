@@ -7,7 +7,7 @@
 //
 // To change mode or setpoint a goal is set and tick() takes one step at a time (one key press),
 // checking the result on the display before the next one. It never presses blindly, and the
-// panel keeps working by hand.
+// panel keeps working by hand: what someone does there wins over a goal still on its way.
 #pragma once
 #include <cmath>
 #include <cstdint>
@@ -53,18 +53,27 @@ struct Saved {
   // 0: no goal in progress. If the ESP restarts halfway, the goal is taken up again; this counts
   // the attempts.
   uint8_t goal_tries{0};
+
+  bool operator==(const Saved &o) const {
+    const bool same_setpoint = this->setpoint == o.setpoint || (std::isnan(this->setpoint) && std::isnan(o.setpoint));
+    return same_setpoint && this->mode == o.mode && this->light == o.light && this->peek == o.peek &&
+           this->goal_tries == o.goal_tries;
+  }
 };
+// The goal could not be reached: mode and setpoint are what was asked for, not what the panel
+// shows, until someone changes the panel or a new goal arrives.
+constexpr uint8_t GOAL_GIVEN_UP = 255;
 
 enum class LogLevel : uint8_t { WARN, INFO, DEBUG };
 
 // The outside world, implemented by the component and by the tests.
 class Host {
  public:
-  virtual void key_down(Key key, uint32_t ms) = 0;  // press it, to be released after ms
+  virtual Ms key_down(Key key, uint32_t ms) = 0;  // press it, to be released after ms; returns when
   virtual void key_up(Key key) = 0;
   virtual void save(const Saved &saved) = 0;  // may take a while to reach the flash
-  virtual void sync() = 0;                    // to the flash, now
-  virtual void changed() = 0;  // something to publish
+  virtual bool sync() = 0;                    // to the flash, now; false if it could not
+  virtual void changed() = 0;                 // something to publish
   virtual void log(LogLevel level, const char *msg) = 0;
 
  protected:
@@ -90,12 +99,12 @@ class Controller {
   // power_on: the ESP starts because it was without power. As it is fed from the radiator, the
   // board was too. After a crash, a watchdog or an update, the board has kept running.
   void begin(const Saved &saved, bool power_on) {
-    this->saved_ = saved;
+    this->saved_ = this->written_ = saved;
     this->power_lost_ = power_on;
   }
 
-  // A frame read from the panel, in order.
-  void feed(const Frame &f, Ms now);
+  // A frame read from the panel, in order, and when it was read.
+  void feed(const Frame &f, Ms at);
   // After feeding the frames read since the last call, or with none. scanning: the display is
   // being refreshed (the board has mains).
   void tick(Ms now, bool scanning);
@@ -104,7 +113,7 @@ class Controller {
   void set(const Mode *mode, const float *setpoint, Ms now);
   void set_light(bool on, Ms now);
   void set_peek(bool on, Ms now);
-  void press_key(Key key, uint32_t ms, Ms now);
+  void press_key(Key key, uint32_t ms);
   void set_trace(bool on) { this->trace_ = on; }
 
   // State
@@ -122,20 +131,24 @@ class Controller {
 
  protected:
   void on_stable_frame_(Ms now);
+  void on_hand_(Panel prev, bool setpoint_touched, Ms now);
   Panel classify_(const Frame &f) const;
   Mode observed_mode_() const;
   // What a key press of the ESP should change on the panel.
-  enum class Expect : uint8_t { NOTHING, LIGHT_ON, LIGHT_OFF, SETPOINT, ANYTHING };
+  enum class Expect : uint8_t { NOTHING, LIGHT_ON, LIGHT_OFF, SETPOINT };
   bool caused_by_esp_(Ms now);
+  bool reading_is_current_(Ms now) const;
   void step_(Ms now);
   void decide_after_start_(Ms now);
   void start_goal_(Mode mode, float setpoint, Ms now, uint8_t tries = 1);
-  void finish_goal_(const char *why);
+  void finish_goal_(const char *why, Ms now, uint8_t tries = 0);
   bool step_light_(Ms now);
-  void press_(Key key, Ms now, Expect expect = Expect::ANYTHING, uint32_t ms = 150);
+  void press_(Key key, Expect expect = Expect::NOTHING, uint32_t ms = 150);
+  bool given_up_() const { return this->saved_.goal_tries == GOAL_GIVEN_UP; }
+  bool adopt_panel_();
   void remember_panel_(Ms now);
-  void save_soon_(Ms now);
-  void save_now_();
+  void store_(Ms now, Ms delay);
+  void sync_(Ms now);
   void log_(LogLevel level, const char *fmt, ...) __attribute__((format(printf, 3, 4)));
 
   Host *host_;
@@ -150,6 +163,7 @@ class Controller {
   Frame frame_;
   bool trace_{false};
   bool fresh_frames_{false};  // frames fed since the last tick
+  Ms reading_ms_{0};          // when the last frame was read
   Panel panel_{Panel::UNKNOWN};
   Ms panel_ms_{0};  // since when
   Mode last_on_mode_{Mode::HEAT};
@@ -160,18 +174,15 @@ class Controller {
   bool setpoint_shown_{false};     // the display is showing the setpoint right now
   bool relay_{false};
   bool demand_{false};
-  bool demand_dot_{false};  // heat-demand dot in the last stable frame (demand_ holds it through a blink)
-  Ms demand_ms_{0};         // last time the dot was seen on
+  uint8_t dot_frames_{0};  // frames in a row with the heat-demand dot
+  Ms demand_ms_{0};        // last time the dot was seen on
   std::string display_text_;
   Ms started_ms_{-1};  // first tick
   bool no_power_{true};
   Ms power_back_ms_{0};
   bool starting_{false};    // the scan is back: decide whether there is something to restore
   bool power_lost_{false};  // the board has been without mains since the last decision
-  // After a goal is given up, what the panel shows is not what the user wants: do not save it
-  // until someone changes the panel (it leaves held_panel_) or a new goal arrives.
-  bool hold_persist_{false};
-  Panel held_panel_{Panel::UNKNOWN};
+  bool hand_starting_{false};  // someone has changed the panel since the scan came back
 
   // Pending goal (from Home Assistant or after a power cut)
   bool goal_active_{false};
@@ -180,12 +191,14 @@ class Controller {
   Ms goal_started_ms_{0};
   uint16_t goal_presses_{0};
   bool goal_seen_on_{false};  // the radiator has been on since the goal was set
+  bool power_pending_{false};  // the ESP has pressed I/O and the panel has not changed yet
   Ms next_action_ms_{0};
   bool key_down_{false};
   Key key_{KEY_OK};
   Ms release_ms_{0};
 
   Saved saved_;
+  Saved written_;  // what the flash has
   Ms sync_ms_{0};  // when to write it to the flash; 0 = nothing to write
 
   // Display light. The wanted state (saved_.light) follows the switch and the hand: if someone

@@ -1,8 +1,7 @@
 // Controller tests on a PC, against a simulated panel: `make test` from the repository root.
 //
-// Board behaves as described in docs/panel-protocol.md (what each key does, how long the setpoint
-// stays on the display, what a power cut resets). Rig is the ESP: it reads the frames, presses
-// the keys, and loses its memory when it restarts, except what had reached the flash.
+// Board (board.h) is the panel. Rig is the ESP: it reads the frames, presses the keys, and loses
+// its memory when it restarts, except what had reached the flash.
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -10,12 +9,11 @@
 #include <cstring>
 #include <functional>
 #include <memory>
+#include <random>
 #include <string>
 #include <vector>
 
-#include "controller.h"
-
-using namespace marsan;
+#include "board.h"
 
 static int failures = 0;
 #define CHECK(cond)                                                    \
@@ -27,116 +25,15 @@ static int failures = 0;
   } while (0)
 
 static bool verbose = false;
-
-struct Board {
-  bool mains = true, on = false, light = true, manual = true, menu = false, first = false, relay = false;
-  bool never_started = false;  // since the last power cut: the first I/O shows Pr:Hd
-  bool dead_keys = false;
-  float setpoint = 22, room = 18;
-  int64_t us = 0, setpoint_until = 0;
-  bool esp[KEY_COUNT] = {}, hand[KEY_COUNT] = {}, was[KEY_COUNT] = {};
-  int64_t since[KEY_COUNT] = {}, repeat_at[KEY_COUNT] = {};
-  std::function<void()> on_relay_close;
-
-  void power_cut() {
-    mains = on = menu = first = manual = relay = false;
-    light = true;
-    never_started = true;
-    setpoint = 22;
-    setpoint_until = 0;
-  }
-  void hit(int k, bool repeat) {
-    if (!mains || dead_keys)
-      return;
-    if (repeat && k != KEY_UP && k != KEY_DOWN)
-      return;
-    if (first) {
-      if (k == KEY_OK)
-        first = never_started = false, on = true, manual = false;
-      return;
-    }
-    if (!on) {
-      if (k == KEY_POWER)
-        (never_started ? first : on) = true, light = true;
-      return;
-    }
-    if (k == KEY_POWER) {
-      on = menu = false;
-      light = true;
-    } else if (menu) {
-      if (k == KEY_PROG)
-        menu = manual = false;
-    } else if (k == KEY_LEFT) {
-      light = !light;
-    } else if (k == KEY_MANUAL) {
-      manual = !manual;
-    } else if (k == KEY_UP || k == KEY_DOWN) {
-      if (light && manual && us < setpoint_until)
-        setpoint = std::max(5.0f, std::min(32.0f, setpoint + (k == KEY_UP ? 0.5f : -0.5f)));
-      light = true;
-      if (manual)
-        setpoint_until = us + 2700000;
-    }
-  }
-  void step(int64_t now_us) {
-    us = now_us;
-    for (int k = 0; k < KEY_COUNT; k++) {
-      const bool down = esp[k] || hand[k];
-      if (down && !was[k]) {
-        since[k] = us;
-        repeat_at[k] = us + 600000;
-        hit(k, false);
-      } else if (down && us >= repeat_at[k]) {
-        repeat_at[k] += 200000;
-        hit(k, true);
-      }
-      if (down && k == KEY_PROG && us - since[k] >= 2000000 && on && !menu)
-        menu = true, since[k] = INT64_MAX / 2;
-      was[k] = down;
-    }
-    const bool heat = mains && on && !menu && (!manual || setpoint > room);
-    const bool closes = heat && !relay;
-    relay = heat;
-    if (closes && on_relay_close)
-      on_relay_close();
-  }
-  Frame frame() const {
-    static const uint8_t SEG[] = {0x3F, 0x06, 0x5B, 0x4F, 0x66, 0x6D, 0x7D, 0x07, 0x7F, 0x6F};
-    Frame f;
-    f.relay = relay;
-    auto text4 = [&f](uint8_t a, uint8_t b, uint8_t c, uint8_t d) {
-      f.dig[0] = a, f.dig[1] = b, f.dig[2] = c, f.dig[3] = d;
-    };
-    if (first) {  // Pr:Hd, blinking as a whole
-      if ((us / 500000) % 2 == 0)
-        text4(0x73, 0x50, 0x76, 0x5E), f.d5 = D5_COLON;
-      return f;
-    }
-    f.d5 = D5_DOT;
-    if (!on)
-      return f;
-    f.status = manual ? ST_MANUAL : ST_COMFORT;
-    if (menu) {
-      f.status |= ST_PROG;
-      text4(0x76, 0x5C, 0x50, 0x77);  // HorA
-      return f;
-    }
-    if (!light) {
-      f.d5 = 0;
-      return f;
-    }
-    const bool sp = manual && us < setpoint_until;
-    const int t = (int) std::lround((sp ? setpoint : room) * 10);
-    text4(t >= 100 ? SEG[t / 100] : 0, SEG[t / 10 % 10] | SEG_DP, SEG[t % 10], sp ? 0 : 0x61);
-    return f;
-  }
-};
+static unsigned first_seed = 1, seeds = 400;  // of the random test
 
 struct Rig : Host {
   Board board;
   std::unique_ptr<Controller> c;
   Saved flash, ram;  // ram: saved, but not in flash yet
   bool restore = true;
+  bool blind = false;        // D1 comes, but the frames are not valid
+  bool flash_fails = false;  // it cannot be written
   int64_t us = 1000000, boot_us = 0, flush_us = 0, esp_back_us = 0;
   std::vector<std::string> log_lines;
   int presses = 0, writes = 0, crashes = 0;
@@ -179,12 +76,12 @@ struct Rig : Host {
     board.step(us);
     if (!c && us >= esp_back_us)
       start(false);
-    if (c && board.mains)
+    if (c && board.mains && !blind)
       c->feed(board.frame(), now());
     us += FRAME_US;
     if (c)
       c->tick(now(), board.mains);
-    if (us >= flush_us) {  // ESPHome writes the preferences every minute
+    if (c && us >= flush_us) {  // ESPHome writes the preferences every minute
       flash = ram;
       flush_us += 60000000;
     }
@@ -230,15 +127,21 @@ struct Rig : Host {
   }
 
   // Host
-  void key_down(Key key, uint32_t) override {
+  Ms key_down(Key key, uint32_t) override {
     board.esp[key] = true;
     presses++;
+    return now();
   }
   void key_up(Key key) override { board.esp[key] = false; }
   void save(const Saved &s) override { ram = s; }
-  void sync() override {
+  bool sync() override {
+    if (flash_fails) {  // and what was waiting is forgotten, as in ESPHome
+      ram = flash;
+      return false;
+    }
     flash = ram;
     writes++;
+    return true;
   }
   void changed() override {}
   void log(LogLevel, const char *msg) override {
@@ -469,7 +372,7 @@ TEST(goal_resumed_limit, "The ESP keeps restarting: the goal is not taken up for
   r.board.dead_keys = false;
   r.run(60);
   CHECK(r.presses <= presses + 1);  // only to read the setpoint
-  CHECK(r.board.setpoint == 20.0f && !r.c->goal_active() && r.flash.goal_tries == 0);
+  CHECK(r.board.setpoint == 20.0f && !r.c->goal_active() && r.flash.goal_tries == GOAL_GIVEN_UP);
 }
 
 TEST(off_stays_off, "Turned off and the ESP restarts: it stays off") {
@@ -656,7 +559,7 @@ TEST(press_key, "haverland.press_key: refused during a goal, and ends a peek") {
   r.run(20);
   r.set(21.0f);
   r.run(1);
-  r.c->press_key(KEY_POWER, 150, r.now());
+  r.c->press_key(KEY_POWER, 150);
   CHECK(r.logged("Manual key press refused"));
   r.run(20);
   CHECK(r.board.on && r.board.setpoint == 21.0f);
@@ -666,15 +569,417 @@ TEST(press_key, "haverland.press_key: refused during a goal, and ends a peek") {
   CHECK(r.run_until(700, [&r] { return r.board.esp[KEY_LEFT]; }));
   r.board.setpoint_until = r.board.us + 3000000;  // the peek cannot read the temperature
   r.run(0.5);
-  r.c->press_key(KEY_MANUAL, 150, r.now());
+  r.c->press_key(KEY_MANUAL, 150);
   const int presses = r.presses;
   r.run(10);
   CHECK(!r.board.manual && r.board.light && r.presses == presses);
 }
 
-// Without arguments, every test; with a word, only those with it in the name, and their log.
+TEST(hand_off_restart, "Turned off by hand while the ESP restarts after a crash of its own goal") {
+  for (double delay : {2.0, 7.0, 8.5}) {  // ESP down; just started; about to decide
+    Rig r;
+    r.run(20);
+    r.crash_on_relay(1);
+    r.set(23.0f);
+    r.run(delay);
+    CHECK(r.crashes == 1 && r.board.on);
+    r.hand(KEY_POWER);
+    r.run(20);
+    CHECK(!r.board.on && r.flash.mode == Mode::OFF && r.flash.goal_tries == 0);
+  }
+}
+
+TEST(hand_after_power_cut, "Someone uses the panel in the seconds after a power cut: nothing is restored") {
+  for (bool restore : {false, true}) {
+    Rig r(false);
+    r.restore = restore;
+    r.start(true);
+    r.run(20);
+    r.set(26.0f);
+    r.run(20);
+    r.power_cut(2);
+    r.run(0.4);
+    r.hand(KEY_POWER);  // Pr:Hd
+    r.run(0.5);
+    r.hand(KEY_OK);  // on, in program mode
+    r.run(0.5);
+    if (restore)
+      r.hand(KEY_POWER);
+    const int presses = r.presses;
+    r.run(20);
+    CHECK(r.presses == presses && r.board.on == !restore && r.board.setpoint == 22.0f);
+    CHECK(r.flash.mode == (restore ? Mode::OFF : Mode::AUTO));
+  }
+}
+
+TEST(goal_and_board_cut, "The board loses its mains halfway through a goal, and the ESP does not") {
+  for (bool restore : {false, true}) {
+    Rig r(false);
+    r.restore = restore;
+    r.start(true);
+    r.run(20);
+    r.set(30.0f);
+    r.run(3);
+    CHECK(r.board.on && r.c->goal_active());
+    r.board.power_cut();
+    r.run(5);
+    r.board.mains = true;
+    r.run(40);
+    CHECK(r.board.on == restore && !r.board.first);
+    CHECK(!restore || r.board.setpoint == 30.0f);
+  }
+}
+
+TEST(late_panel, "Restore disabled, and the panel cannot be read for a while after a power cut") {
+  Rig r(false);
+  r.restore = false;
+  r.flash.mode = Mode::HEAT;
+  r.flash.setpoint = 21;
+  r.flash.goal_tries = 1;
+  r.board.power_cut();
+  r.board.mains = true;
+  r.start(true);
+  r.blind = true;
+  r.run(16);
+  r.blind = false;
+  r.run(20);
+  CHECK(!r.board.on && !r.board.first && r.presses == 0);
+}
+
+TEST(hand_off_flash, "Turned off by hand and, two seconds later, a power cut: it stays off") {
+  Rig r;
+  r.board.on = true;
+  r.run(20);
+  r.hand(KEY_POWER);
+  r.run(2);
+  r.power_cut(2);
+  r.run(40);
+  CHECK(!r.board.on && !r.board.first);
+}
+
+TEST(blind_presses, "Without a reading of the panel no key is pressed") {
+  Rig r;
+  r.board.on = true;
+  r.run(20);
+  r.set(Mode::OFF);
+  r.blind = true;
+  r.run(80);
+  r.blind = false;
+  r.run(5);
+  CHECK(!r.board.on);
+
+  Rig q;  // reading an unknown setpoint
+  q.board.on = true;
+  q.run(3);
+  q.blind = true;
+  q.run(5);
+  q.blind = false;
+  q.run(10);
+  CHECK(q.board.setpoint == 22.0f && q.c->target() == 22.0f);
+}
+
+TEST(given_up_off, "Off given up: it is still what a power cut brings back") {
+  for (bool restart : {false, true}) {
+    Rig r;
+    r.board.on = true;
+    r.run(20);
+    r.board.dead_keys = true;
+    r.set(Mode::OFF);
+    if (!restart)
+      r.c->set_light(false, r.now());
+    CHECK(r.run_until(100, [&r] { return !r.c->goal_active(); }));
+    r.board.dead_keys = false;
+    if (restart)
+      r.crash();
+    r.run(30);  // the ESP turns the light off, or reads the setpoint
+    CHECK(r.flash.mode == Mode::OFF);
+    r.power_cut(2);
+    r.run(30);
+    CHECK(!r.board.on && !r.board.first);
+  }
+}
+
+TEST(given_up_hand, "Setpoint given up, and then changed by hand: the hand counts") {
+  Rig r;
+  r.board.on = true;
+  r.run(20);
+  r.board.dead_keys = true;
+  r.set(26.0f);
+  r.run(100);
+  CHECK(!r.c->goal_active() && r.flash.setpoint == 26.0f);
+  r.board.dead_keys = false;
+  r.hand(KEY_DOWN);
+  r.hand(KEY_DOWN);
+  r.run(10);
+  CHECK(r.board.setpoint == 21.5f && r.flash.setpoint == 21.5f && r.flash.mode == Mode::HEAT);
+}
+
+TEST(given_up_turned_off, "Heat given up; later it is off and the ESP restarts: a power cut does not turn it on") {
+  Rig r;
+  r.board.on = true;
+  r.run(20);
+  r.board.dead_keys = true;
+  r.set(26.0f);
+  r.run(100);
+  r.board.dead_keys = false;
+  r.crash();
+  r.run(2);
+  r.hand(KEY_POWER);  // the ESP cannot see it
+  r.run(30);
+  r.power_cut(2);
+  r.run(40);
+  CHECK(!r.board.on && !r.board.first);
+}
+
+TEST(crossed_orders, "Heat a moment after off or program, before the panel has changed") {
+  for (Mode m : {Mode::OFF, Mode::AUTO}) {
+    for (double gap : {0.05, 0.3, 1.0, 3.0}) {
+      Rig r;
+      r.board.on = true;
+      r.run(20);
+      r.set(m, 17.0f);
+      r.run(gap);
+      r.set(Mode::HEAT);
+      r.run(30);
+      CHECK(r.board.on && r.board.manual && r.board.setpoint == 17.0f && r.flash.setpoint == 17.0f);
+    }
+  }
+  for (double gap : {0.05, 0.3, 1.0, 3.0}) {  // and off a moment after heat
+    Rig r;
+    r.run(20);
+    r.set(23.0f);
+    r.run(gap);
+    r.set(Mode::OFF);
+    r.run(30);
+    CHECK(!r.board.on && r.flash.mode == Mode::OFF);
+  }
+}
+
+TEST(order_without_mains, "An order while the board has no mains: kept until it has") {
+  Rig r(false);
+  r.restore = false;
+  r.start(true);
+  r.run(20);
+  r.board.power_cut();
+  r.run(5);
+  r.set(23.0f);
+  r.run(200);
+  r.board.mains = true;
+  r.run(40);
+  CHECK(r.board.on && r.board.setpoint == 23.0f && r.flash.mode == Mode::HEAT);
+}
+
+TEST(light_off_after_goal, "Light turned off by hand right after a goal: it stays off") {
+  Rig r;
+  r.run(20);
+  r.set(23.0f);
+  CHECK(r.run_until(10, [&r] { return !r.c->goal_active(); }));
+  r.hand(KEY_LEFT);
+  r.run(60);
+  CHECK(!r.board.light && !r.flash.light);
+}
+
+TEST(peek_setpoint_hand, "Someone changes the setpoint during the first peek: the light is left on") {
+  Rig r(false);
+  r.board.on = r.flash.peek = true;
+  r.board.light = r.flash.light = false;
+  r.start(false);
+  CHECK(r.run_until(20, [&r] { return r.board.esp[KEY_UP]; }));  // reading the setpoint
+  r.run(0.5);
+  r.hand(KEY_DOWN);
+  r.run(5);
+  CHECK(r.board.setpoint == 21.5f && r.board.light);
+}
+
+TEST(demand, "Heat demand: from the dot of the panel, gone a second after the last one") {
+  Rig r(false);
+  r.board.on = true;
+  r.board.light = r.flash.light = false;
+  r.start(false);
+  r.run(3);
+  CHECK(r.c->relay() && r.c->demand());
+  for (int i = 0; i < 400; i++) {  // it does not flicker with the blink
+    r.frame();
+    CHECK(r.c->demand());
+  }
+  r.hand(KEY_POWER);
+  r.run(1.1);
+  CHECK(!r.c->relay() && !r.c->demand());
+}
+
+TEST(redundant_orders, "Off when it is off, program when it is in program: nothing is written or pressed") {
+  Rig r;
+  r.run(20);
+  for (int i = 0; i < 10; i++) {
+    r.set(Mode::OFF);
+    r.run(1);
+  }
+  CHECK(r.writes == 0 && r.presses == 0);
+  r.set(Mode::AUTO);
+  r.run(30);
+  const int writes = r.writes, presses = r.presses;
+  for (int i = 0; i < 10; i++) {
+    r.set(Mode::AUTO);
+    r.run(1);
+  }
+  CHECK(r.writes == writes && r.presses == presses && !r.board.manual);
+  r.set(Mode::AUTO, 19.0f);  // but the setpoint for later is kept
+  r.run(1);
+  CHECK(r.flash.setpoint == 19.0f && r.presses == presses);
+}
+
+TEST(flash_fails, "The flash cannot be written for a while: it is tried again") {
+  Rig r;
+  r.run(20);
+  r.set(22.0f);
+  CHECK(r.flash.goal_tries == 1);
+  r.flash_fails = true;
+  r.run(20);
+  CHECK(!r.c->goal_active() && r.board.on && r.flash.goal_tries == 1);
+  r.flash_fails = false;
+  r.run(12);
+  CHECK(r.flash.goal_tries == 0 && r.flash.mode == Mode::HEAT && r.flash.setpoint == 22.0f);
+}
+
+TEST(long_press, "A long press lasts as long as it should, whatever delays it") {
+  struct Slow : Rig {
+    void log(LogLevel level, const char *msg) override {
+      if (std::strstr(msg, "Pressing"))
+        us += 300000;
+      Rig::log(level, msg);
+    }
+  } r;
+  r.board.on = true;
+  r.run(20);
+  r.set(Mode::AUTO);
+  CHECK(r.run_until(2, [&r] { return r.board.esp[KEY_PROG]; }));
+  const Ms down = r.now();
+  CHECK(r.run_until(4, [&r] { return !r.board.esp[KEY_PROG]; }));
+  CHECK(r.now() - down >= 2090 && r.board.menu);
+}
+
+TEST(old_frames, "Frames read a while ago do not say what the panel shows now") {
+  Rig r;
+  r.board.on = true;
+  r.run(20);
+  r.board.dead_keys = true;
+  r.set(Mode::OFF);
+  r.run(2);
+  const int presses = r.presses;
+  const Frame before = r.board.frame();
+  const Ms then = r.now();
+  r.us += 5000000;
+  for (int i = 0; i < 64; i++) {
+    r.c->feed(before, then + i * 12);
+    r.c->tick(r.now(), true);
+  }
+  CHECK(r.presses == presses);
+}
+
+// A few minutes of anything: orders, hands, crashes, power cuts, a panel that cannot be read.
+static void mess(Rig &r, std::mt19937 &rnd) {
+  auto pick = [&rnd](int n) { return (int) (rnd() % n); };
+  static const double GAPS[] = {0.05, 0.2, 0.5, 1, 2, 4, 9, 20};
+  static const Mode MODES[] = {Mode::OFF, Mode::HEAT, Mode::AUTO};
+  for (int i = 0; i < 12; i++) {
+    switch (pick(10)) {
+      case 0: case 1:
+        if (r.c) r.set(MODES[pick(3)]);
+        break;
+      case 2:
+        if (r.c) r.set(5.0f + pick(55) * 0.5f);
+        break;
+      case 3:
+        if (r.c) r.set(MODES[pick(3)], 5.0f + pick(55) * 0.5f);
+        break;
+      case 4: case 5:
+        r.hand((Key) pick(KEY_COUNT));
+        break;
+      case 6:
+        r.crash(1 + pick(6));
+        break;
+      case 7:
+        if (pick(2)) {
+          r.power_cut(1 + pick(5));
+        } else {  // only the board
+          r.board.power_cut();
+          r.run(1 + pick(5));
+          r.board.mains = true;
+        }
+        break;
+      case 8:
+        (pick(2) ? r.blind : r.board.dead_keys) = true;
+        break;
+      case 9:
+        if (r.c) pick(2) ? r.c->set_light(pick(2), r.now()) : r.c->set_peek(pick(2), r.now());
+        break;
+    }
+    r.run(GAPS[pick(8)]);
+    if (pick(3) == 0)
+      r.blind = r.board.dead_keys = false;
+  }
+  r.blind = r.board.dead_keys = false;
+}
+
+TEST(last_word, "After anything at all, the last order is obeyed, and off by hand is off") {
+  for (unsigned seed = first_seed; seed < first_seed + seeds; seed++) {
+    std::mt19937 rnd(seed);
+    const int before = failures;
+    Rig r;
+    if (rnd() % 2)
+      r.crash_on_relay(1 + rnd() % 3);
+    r.run(rnd() % 20);
+    mess(r, rnd);
+    CHECK(r.run_until(20, [&r] { return r.c != nullptr; }));
+    r.board.on_relay_close = nullptr;
+    r.run(0.2);  // what someone did just before has reached the display
+
+    static const Mode MODES[] = {Mode::OFF, Mode::HEAT, Mode::AUTO};
+    const Mode m = MODES[rnd() % 3];
+    const float sp = 15.0f + (rnd() % 20) * 0.5f;
+    r.set(m, sp);
+    r.run(70);
+    CHECK(r.board.on == (m != Mode::OFF) && !r.board.menu && !r.c->goal_active());
+    CHECK(m == Mode::OFF || !r.board.first);  // Pr:Hd is off too
+    CHECK(m == Mode::OFF || r.board.manual == (m == Mode::HEAT));
+    CHECK(m != Mode::HEAT || r.board.setpoint == sp);
+    CHECK(r.c->mode() == m && r.flash.mode == m && r.flash.setpoint == sp && r.flash.goal_tries == 0);
+
+    // The same after a power cut.
+    r.power_cut(2);
+    r.run(70);
+    CHECK(r.board.on == (m != Mode::OFF) && (m != Mode::HEAT || r.board.setpoint == sp));
+
+    // Off by hand, at any time after an order that turns it on, and then a crash or a power cut.
+    r.set(rnd() % 2 ? Mode::HEAT : Mode::AUTO, sp + 3);
+    CHECK(r.run_until(20, [&r] { return r.board.on && r.c->is_on(); }));
+    r.run((rnd() % 80) * 0.1);
+    if (r.board.menu)
+      CHECK(r.run_until(5, [&r] { return !r.board.menu; }));
+    r.hand(KEY_POWER);
+    if (!r.board.on) {
+      const int then = rnd() % 3;
+      r.run(then == 2 ? 2.5 : (rnd() % 40) * 0.1);
+      if (then == 1)
+        r.crash();
+      if (then == 2)
+        r.power_cut(3);
+      r.run(70);
+      CHECK(!r.board.on && !r.board.first && r.c->mode() == Mode::OFF && r.flash.mode == Mode::OFF);
+    }
+    if (failures != before) {
+      std::printf("  seed %u\n", seed);
+      break;
+    }
+  }
+}
+
+// Without arguments, every test; with a word, only those with it in the name, and their log. With
+// two numbers after it, the first seed and how many (without the log).
 int main(int argc, char **argv) {
-  verbose = argc > 1;
+  verbose = argc == 2;
+  if (argc == 4)
+    first_seed = std::strtoul(argv[2], nullptr, 10), seeds = std::strtoul(argv[3], nullptr, 10);
   std::printf("Controller against a simulated panel\n");
   for (const Test &t : tests()) {
     if (argc > 1 && !std::strstr(t.name, argv[1]))

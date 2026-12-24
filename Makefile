@@ -11,7 +11,7 @@ build/test_marsan: test/test_marsan.cpp $(LIB)
 	@mkdir -p build
 	$(CXX) $(CXXFLAGS) test/test_marsan.cpp components/haverland/marsan.cpp -o $@
 
-build/test_controller: test/test_controller.cpp $(LIB) $(CTRL)
+build/test_controller: test/test_controller.cpp test/board.h $(LIB) $(CTRL)
 	@mkdir -p build
 	$(CXX) $(CXXFLAGS) test/test_controller.cpp components/haverland/controller.cpp components/haverland/marsan.cpp -o $@
 

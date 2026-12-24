@@ -160,8 +160,11 @@ void HaverlandClimate::setup() {
     saved.peek = lp.peek != 0;
   }
   PersistedGoal g;
-  if (this->goal_pref_.load(&g))
+  if (this->goal_pref_.load(&g) && g.tries != 0) {
     saved.goal_tries = g.tries;
+    saved.mode = static_cast<marsan::Mode>(g.mode);
+    saved.setpoint = g.setpoint;
+  }
   this->controller_.begin(saved, started_by_power_on());
   this->publish_light_switches_();
 
@@ -403,7 +406,7 @@ void HaverlandClimate::press_key(const std::string &name, uint32_t ms) {
   for (int k = 0; k < marsan::KEY_COUNT; k++) {
     const auto key = static_cast<marsan::Key>(k);
     if (name == marsan::key_name(key))
-      return this->controller_.press_key(key, ms, now_ms());
+      return this->controller_.press_key(key, ms);
   }
   ESP_LOGW(TAG, "Unknown key '%s' (ok, up, prog, down, manual, left, power)", name.c_str());
 }
@@ -411,11 +414,12 @@ void HaverlandClimate::press_key(const std::string &name, uint32_t ms) {
 // ---------------------------------------------------------------------------------------------
 // What the controller asks for (marsan::Host)
 // ---------------------------------------------------------------------------------------------
-void HaverlandClimate::key_down(marsan::Key key, uint32_t ms) {
+marsan::Ms HaverlandClimate::key_down(marsan::Key key, uint32_t ms) {
   this->pressed_.store(key);
   gpio_set_level(this->key_gpio_[key], 1);
   if (this->release_timer_ != nullptr)
     esp_timer_start_once(this->release_timer_, ms * 1000ULL);
+  return now_ms();
 }
 
 // From the timer task.
@@ -437,14 +441,14 @@ void HaverlandClimate::key_up(marsan::Key key) {
 void HaverlandClimate::save(const marsan::Saved &saved) {
   const Persisted p{static_cast<uint8_t>(saved.mode), saved.setpoint};
   const PersistedLight lp{static_cast<uint8_t>(saved.light), static_cast<uint8_t>(saved.peek)};
+  const PersistedGoal g{saved.goal_tries, p.mode, saved.setpoint};
   this->pref_.save(&p);
-  const PersistedGoal g{saved.goal_tries};
   this->light_pref_.save(&lp);
   this->goal_pref_.save(&g);
   this->publish_light_switches_();
 }
 
-void HaverlandClimate::sync() { global_preferences->sync(); }
+bool HaverlandClimate::sync() { return global_preferences->sync(); }
 
 void HaverlandClimate::log(marsan::LogLevel level, const char *msg) {
   switch (level) {

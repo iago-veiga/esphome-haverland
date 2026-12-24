@@ -105,6 +105,8 @@ class Tracker {
   void reset();
 
   bool valid() const { return valid_; }
+  // The last frames are the stable state: nothing is changing right now.
+  bool settled() const { return valid_ && count_ == STABLE_FRAMES && cand_ == stable_; }
   Frame stable() const { return Frame::unpack(stable_ | blink_); }
   uint64_t blinkMask() const { return blink_; }
 

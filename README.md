@@ -139,7 +139,7 @@ A complete config, with Wi-Fi, API, energy and diagnostics, is in
 
 | Option | Default | |
 |---|---|---|
-| `heater_power` | `1000` | Rated power in W (RC4E 500, RC6E 750, RC8E 1000, RC10E 1250, RC12E 1500). |
+| `heater_power` | `1000` | Power in W with the relay closed. Rated: RC4E 500, RC6E 750, RC8E 1000, RC10E 1250, RC12E 1500. The real one depends on the voltage (an RC8E draws about 1130 W at 245 V). |
 | `restore_after_power_loss` | `true` | Put back the last mode and setpoint when mains returns. |
 | `temperature_timeout` | `10min` | The panel only shows the room temperature while the radiator and its display light are on. After this long without a reading it becomes unknown instead of going stale. `0s` keeps the last value. |
 | `room_temperature_sensor` | — | Id of another temperature sensor (for example `platform: homeassistant` importing a room sensor) for the `climate` entity's current temperature. |
@@ -179,7 +179,9 @@ The example config exposes both as Home Assistant actions, handy to explore the 
 | After a power cut of more than ~10 s the ESP does not come back until RST is pressed | It boots into download mode: GPIO0 rises too slowly. Add the 1 kΩ pull-up from GPIO0 to 3V3 ([hardware](hardware/README.md#gpio0-pull-up-required-on-the-tested-devkit)). |
 | `Noise on the D1 line` warnings | Spurious edges on the frame sync wire. A few are harmless (they are ignored, and a burst mutes the interrupt for 100 ms). Many of them: check the D1 wire and keep it away from the relay, the faston terminals and the power supply. |
 | Reading works but no key does, or keys fail only with the cover closed | A key wire (the JP4 strip or the optocouplers' ground) loses contact. Check it with the cover in place but not screwed down. |
-| A goal ends with `Could not reach the goal (100 presses …)` | The panel did not react to the keys for 90 s. The requested state is kept and restored on the next command or power cut. |
+| A goal ends with `Could not reach the goal (… presses …)` | The panel did not get there in 90 s or 100 key presses. The requested state is kept, and restored after the next power cut. |
+| `Goal given up: the ESP restarted 3 times on the way` | Each attempt to reach the goal ended in a restart of the ESP. If they come when the relay closes, it is interference: keep the harness away from the relay and mains wires, and add decoupling capacitors next to the ESP. |
+| The energy does not match your meter | `heater_power` is the rated power at 230 V. The real one goes with the square of the voltage: measure it (or read the step on the house meter when the relay closes) and set that. |
 
 ## Safety
 

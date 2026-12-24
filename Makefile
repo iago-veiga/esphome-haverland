@@ -1,17 +1,23 @@
-# Decoder tests on a PC (no ESP32 needed).
+# Decoder and controller tests on a PC (no ESP32 needed).
 #   make test       build and run the tests
 #   make fixtures   regenerate test/fixtures from captures/ (needs python3)
 
 CXX ?= g++
 CXXFLAGS = -std=c++17 -O1 -Wall -Wextra -Icomponents/haverland
 LIB = components/haverland/marsan.cpp components/haverland/marsan.h
+CTRL = components/haverland/controller.cpp components/haverland/controller.h
 
 build/test_marsan: test/test_marsan.cpp $(LIB)
 	@mkdir -p build
 	$(CXX) $(CXXFLAGS) test/test_marsan.cpp components/haverland/marsan.cpp -o $@
 
-test: build/test_marsan
+build/test_controller: test/test_controller.cpp $(LIB) $(CTRL)
+	@mkdir -p build
+	$(CXX) $(CXXFLAGS) test/test_controller.cpp components/haverland/controller.cpp components/haverland/marsan.cpp -o $@
+
+test: build/test_marsan build/test_controller
 	./build/test_marsan
+	./build/test_controller
 
 fixtures:
 	@mkdir -p test/fixtures

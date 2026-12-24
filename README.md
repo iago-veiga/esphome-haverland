@@ -197,13 +197,13 @@ The example config exposes both as Home Assistant actions, handy to explore the 
 
 | Path | Contents |
 |---|---|
-| [components/haverland](components/haverland) | The ESPHome component. `marsan.*` is the panel decoder, plain C++ with no ESP dependency. |
+| [components/haverland](components/haverland) | The ESPHome component. `marsan.*` is the panel decoder and `controller.*` decides which key to press; both are plain C++ with no ESP dependency. |
 | [examples](examples) | Example ESPHome config. |
 | [hardware](hardware) | Wiring, parts, perfboard plans, power supply, bring-up. |
 | [docs](docs) | How the panel works, and how to investigate other boards. |
 | [tools/bench](tools/bench) | Bench firmware (PlatformIO) to check the harness step by step. |
 | [tools/api](tools/api) | Small Python scripts to drive the radiator through the ESPHome API. |
-| [captures](captures) · [test](test) | Real logic-analyzer captures, and decoder tests built from them (`make test`). |
+| [captures](captures) · [test](test) | Real logic-analyzer captures, decoder tests built from them, and controller tests against a simulated panel (`make test`). |
 
 ## License and trademarks
 

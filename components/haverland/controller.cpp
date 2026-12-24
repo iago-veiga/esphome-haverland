@@ -13,9 +13,9 @@ constexpr Ms BOOT_SCAN_MS = 2000;        // after the ESP starts, before saying 
 constexpr Ms RESTORE_DELAY_MS = 3000;    // after mains returns, before restoring
 constexpr uint8_t GOAL_MAX_TRIES = 3;    // times a goal is started, if the ESP keeps restarting
 constexpr Ms SAVE_DELAY_MS = 5000;       // changes made on the panel: several presses are one write
-// Turned off by hand: sooner, so a power cut does not turn it on. Not at once: a mains flicker
-// that resets the board and then the ESP is not a hand.
-constexpr Ms SAVE_OFF_DELAY_MS = 1000;
+// Turned on or off by hand, or another mode: sooner, so a power cut brings back what was there. Not
+// at once: a mains flicker that resets the board and then the ESP is not a hand.
+constexpr Ms SAVE_MODE_DELAY_MS = 1000;
 constexpr Ms SAVE_GOAL_DELAY_MS = 1000;  // or before the first key press, if it comes sooner
 constexpr Ms SAVE_RETRY_MS = 10000;      // after the flash could not be written
 constexpr uint8_t GOAL_MAX_SAVES = 3;    // then the goal goes on without it
@@ -486,8 +486,7 @@ void Controller::remember_panel_(Ms now) {
     return;
   const Mode before = this->saved_.mode;
   if (this->adopt_panel_()) {
-    const bool turned_off = this->saved_.mode == Mode::OFF && before != Mode::OFF;
-    this->store_(now, turned_off ? SAVE_OFF_DELAY_MS : SAVE_DELAY_MS);
+    this->store_(now, this->saved_.mode != before ? SAVE_MODE_DELAY_MS : SAVE_DELAY_MS);
   }
 }
 

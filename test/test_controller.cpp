@@ -946,6 +946,32 @@ TEST(off_while_giving_up, "Off by hand as the ESP gives up on a goal: it stays o
   }
 }
 
+TEST(cut_after_hand, "Turned on, off or to program mode by hand, and a power cut soon after") {
+  for (const double t : {1.2, 2.0, 4.0, 10.0}) {
+    Rig r;
+    r.run(20);
+    r.set(Mode::HEAT, 19.0f);
+    r.run(20);
+    r.set(Mode::OFF);
+    r.run(60);
+    r.hand(KEY_POWER);
+    r.run(t);
+    r.power_cut(5);
+    r.run(30);
+    CHECK(r.board.on && r.board.manual && r.board.setpoint == 19.0f);
+    r.hand(KEY_MANUAL);
+    r.run(t);
+    r.power_cut(5);
+    r.run(30);
+    CHECK(r.board.on && !r.board.manual);
+    r.hand(KEY_POWER);
+    r.run(t);
+    r.power_cut(5);
+    r.run(30);
+    CHECK(!r.board.on);
+  }
+}
+
 TEST(first_start_saved, "Left in Pr:Hd by hand after a power cut: another one does not turn it on") {
   Rig r;
   r.run(20);

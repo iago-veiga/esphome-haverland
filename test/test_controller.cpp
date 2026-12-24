@@ -1433,6 +1433,52 @@ TEST(hand_then_order, "Manual by hand, program from Home Assistant, and the temp
   CHECK(!r.board.manual && !r.board.menu && r.flash.mode == Mode::AUTO);
 }
 
+TEST(quick_cut, "Turned on by hand, off again and unplugged straight away") {
+  Rig r;
+  r.run(20);
+  r.hand(KEY_POWER);
+  r.run(2);
+  CHECK(r.board.on && r.flash.mode == Mode::HEAT);
+  r.hand(KEY_POWER);
+  r.run(0.5);
+  CHECK(!r.board.on);
+  r.power_cut(5);
+  CHECK(!r.run_until(30, [&r] { return r.board.on; }));
+}
+
+TEST(setpoint_cut, "Turned on and the setpoint lowered by hand, and a power cut soon after") {
+  Rig r;
+  r.run(20);
+  r.set(22.0f);
+  r.run(20);
+  r.set(Mode::OFF);
+  r.run(30);
+  r.hand(KEY_POWER);
+  r.run(1.6);
+  r.hand(KEY_DOWN);
+  r.hand(KEY_DOWN);
+  CHECK(r.board.setpoint == 21.5f);
+  r.run(3.5);
+  r.power_cut(5);
+  r.run(30);
+  CHECK(r.board.on && r.board.setpoint == 21.5f);
+}
+
+TEST(light_twice, "The light turned off and back on by hand just after the ESP turns the radiator on") {
+  Rig r;
+  r.run(20);
+  r.set(25.0f);
+  CHECK(r.run_until(2, [&r] { return r.board.on && !r.board.esp[KEY_POWER]; }));
+  r.run(0.1);
+  r.hand(KEY_LEFT);
+  CHECK(!r.board.light);
+  r.run(0.1);
+  r.hand(KEY_LEFT);
+  CHECK(r.board.light);
+  r.run(30);
+  CHECK(r.board.light && r.flash.light);
+}
+
 // Without arguments, every test; with a word, only those with it in the name, and their log. With
 // two numbers after it, the first seed and how many (the log, if it is only one).
 int main(int argc, char **argv) {

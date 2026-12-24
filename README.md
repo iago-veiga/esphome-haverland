@@ -44,9 +44,10 @@ presses ▲ once (the first press only shows the setpoint) to read the real one.
 
 Whoever uses the panel wins over the ESP. If someone turns the radiator off while a change from
 Home Assistant is on its way, or while the ESP is starting, it stays off; and what is changed by
-hand is what a power cut brings back (saved after 1 s, or 5 s for the setpoint and the light). The
-same goes for changing the setpoint the other way, or turning the light off. The ESP presses no key while it cannot read the panel (except for the
-`haverland.press_key` action, which is for diagnostics).
+hand is what a power cut brings back (once saved: 1 s at most, or 3 s for the setpoint and the
+light). The same goes for changing the setpoint the other way, or turning the light off. The ESP
+presses no key while it cannot read the panel (except for the `haverland.press_key` action, which
+is for diagnostics).
 
 ## Compatibility
 

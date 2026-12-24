@@ -12,10 +12,12 @@ constexpr uint16_t GOAL_MAX_PRESSES = 100;
 constexpr Ms BOOT_SCAN_MS = 2000;        // after the ESP starts, before saying there is no scan
 constexpr Ms RESTORE_DELAY_MS = 3000;    // after mains returns, before restoring
 constexpr uint8_t GOAL_MAX_TRIES = 3;    // times a goal is started, if the ESP keeps restarting
-constexpr Ms SAVE_DELAY_MS = 5000;       // changes made on the panel: several presses are one write
-// Turned on or off by hand, or another mode: sooner, so a power cut brings back what was there. Not
-// at once: a mains flicker that resets the board and then the ESP is not a hand.
+constexpr Ms SAVE_DELAY_MS = 3000;       // changes made on the panel: several presses are one write
+// Turned on by hand, or another mode: sooner, so a power cut brings back what was there. And turned
+// off, sooner still, so it does not turn it on. Not at once: a mains flicker that resets the board
+// and then the ESP is not a hand.
 constexpr Ms SAVE_MODE_DELAY_MS = 1000;
+constexpr Ms SAVE_OFF_DELAY_MS = 500;
 constexpr Ms SAVE_GOAL_DELAY_MS = 1000;  // or before the first key press, if it comes sooner
 constexpr Ms SAVE_RETRY_MS = 10000;      // after the flash could not be written
 constexpr uint8_t GOAL_MAX_SAVES = 3;    // then the goal goes on without it
@@ -340,14 +342,16 @@ void Controller::on_goal_change_(Panel prev, float prev_setpoint, Ms since, Ms n
   const Panel p = this->panel_;
   if (lit(prev) && p == Panel::DISPLAY_OFF) {
     this->saved_.light = false;  // once the goal is reached
+    this->goal_light_off_ = true;
     return;
   }
-  if (now - this->turned_on_ms_ < TURN_ON_MS)
-    return;  // the board, on its way
-  if (prev == Panel::DISPLAY_OFF && lit(p)) {
+  const bool on_its_way = now - this->turned_on_ms_ < TURN_ON_MS;  // the board, after turning on
+  if (prev == Panel::DISPLAY_OFF && lit(p) && (!on_its_way || this->goal_light_off_)) {
     this->saved_.light = true;
     return;
   }
+  if (on_its_way)
+    return;
   if (since <= this->goal_ms_)
     return;  // the order came later
   const bool heat = this->goal_mode_ == Mode::HEAT;
@@ -450,7 +454,7 @@ void Controller::start_goal_(Mode mode, float setpoint, Ms now, uint8_t tries) {
   this->goal_ms_ = now;
   this->goal_deadline_ms_ = now + GOAL_TIMEOUT_MS;
   this->goal_presses_ = 0;
-  this->goal_seen_on_ = false;
+  this->goal_seen_on_ = this->goal_light_off_ = false;
   this->goal_frames_ = 0;
   this->goal_saves_ = 0;
   this->saved_.goal_tries = tries;
@@ -486,7 +490,10 @@ void Controller::remember_panel_(Ms now) {
     return;
   const Mode before = this->saved_.mode;
   if (this->adopt_panel_()) {
-    this->store_(now, this->saved_.mode != before ? SAVE_MODE_DELAY_MS : SAVE_DELAY_MS);
+    if (this->saved_.mode == before)
+      this->store_(now, SAVE_DELAY_MS);
+    else
+      this->store_(now, this->saved_.mode == Mode::OFF ? SAVE_OFF_DELAY_MS : SAVE_MODE_DELAY_MS);
   }
 }
 

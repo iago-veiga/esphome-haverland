@@ -205,6 +205,7 @@ class Controller {
   uint8_t goal_frames_{0};  // frames read since the goal was set, up to those of a stable reading
   uint8_t goal_saves_{0};   // times it has been written to the flash before a key press
   bool goal_seen_on_{false};   // the radiator has been on since the goal was set
+  bool goal_light_off_{false};  // someone has turned the light off since then
   bool power_pending_{false};  // the ESP has pressed I/O and the panel has not changed yet
   uint8_t on_frames_{0};       // frames in a row that show the radiator on
   Ms on_ms_{0};                // when the last of them was read

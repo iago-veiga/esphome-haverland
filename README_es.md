@@ -51,7 +51,7 @@ La documentación técnica está en inglés; este resumen está en castellano.
 
 - **Quien usa el panel manda sobre el ESP.** Si alguien apaga el radiador con un cambio de Home
   Assistant a medias, o mientras arranca el ESP, se queda apagado; y lo que se cambia a mano es
-  lo que se repone tras un corte de luz (se guarda al cabo de 1 s; la consigna y la luz, de 5 s).
+  lo que se repone tras un corte de luz (una vez guardado: 1 s como mucho; la consigna y la luz, 3 s).
 
 Cada cambio se hace como lo haría una persona: una pulsación cada vez, comprobando el display
 antes de la siguiente. Si no puede leer el panel, el ESP no pulsa nada (salvo con la acción

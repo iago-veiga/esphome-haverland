@@ -95,7 +95,9 @@ std::string text(const Frame &f) {
   for (int i = 0; i < 4; i++) {
     s += glyph(f.dig[i]);
     if (f.dig[i] & SEG_DP) s += '.';
-    if (i == 1 && (f.d5 & D5_COLON)) s += ':';
+    // The colon belongs to the clock. A blinking bit is reported as lit until it has been still
+    // for a while, so it outlives the clock: not in a number with a decimal point.
+    if (i == 1 && (f.d5 & D5_COLON) && !(f.dig[i] & SEG_DP)) s += ':';
   }
   return s;
 }
@@ -222,6 +224,7 @@ bool Tracker::feed(const Frame &f) {
   }
   blink &= blinkCandidates();
   if (blink != blink_) {
+    stable_ |= blink_ & ~blink & raw;  // no longer blinking: it stays as it is now
     blink_ = blink;
     stable_ &= ~blink_;
     changed = valid_;

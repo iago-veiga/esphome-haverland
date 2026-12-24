@@ -311,6 +311,22 @@ TEST(muted_off, "Turned off by hand with D1 muted, and then off from Home Assist
   CHECK(!e.run_until(5, [&e] { return e.board.on; }));
 }
 
+TEST(blocked_start, "An order after a hand, and both before the loop sees that mains is back") {
+  Esp e;
+  e.run(20);
+  e.board.power_cut();
+  e.run(1);
+  e.board.mains = true;
+  e.frame();  // the first edge of D1, not a frame yet
+  e.blocked = true;
+  e.run(0.3);
+  e.hand(KEY_POWER);
+  e.set(23.0f);
+  e.blocked = false;
+  e.run(30);
+  CHECK(e.board.on && e.board.manual && e.board.setpoint == 23.0f);
+}
+
 TEST(cut_blocked, "A whole power cut of the board with the loop held up") {
   Esp e;
   e.board.on = true;

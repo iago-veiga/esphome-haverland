@@ -7,6 +7,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <deque>
 #include <functional>
 #include <memory>
 #include <random>
@@ -34,6 +35,8 @@ struct Rig : Host {
   bool restore = true;
   bool blind = false;        // D1 comes, but the frames are not valid
   bool flash_fails = false;  // it cannot be written
+  size_t lag = 0;            // frames from a key press to the display
+  std::deque<Frame> shown;
   int64_t us = 1000000, boot_us = 0, flush_us = 0, esp_back_us = 0;
   std::vector<std::string> log_lines;
   int presses = 0, writes = 0, crashes = 0;
@@ -76,8 +79,13 @@ struct Rig : Host {
     board.step(us);
     if (!c && us >= esp_back_us)
       start(false);
-    if (c && board.mains && !blind)
-      c->feed(board.frame(), now());
+    if (c && board.mains && !blind) {
+      shown.push_back(board.frame());
+      if (shown.size() > lag) {
+        c->feed(shown.front(), now());
+        shown.pop_front();
+      }
+    }
     us += FRAME_US;
     if (c)
       c->tick(now(), board.mains);
@@ -758,6 +766,7 @@ TEST(crossed_orders, "Heat a moment after off or program, before the panel has c
 TEST(turned_back, "Another setpoint, the other way, at any moment of the way to the first one") {
   for (int i = 0; i < 160; i++) {
     Rig r;
+    r.lag = i % 2 ? 0 : 8;
     r.board.on = true;
     r.run(20);
     r.set(30.0f);
@@ -1003,6 +1012,21 @@ TEST(order_unread, "Off just after a hand that could not be read") {
     r.run(30);
     CHECK(!r.board.on && r.flash.mode == Mode::OFF);
   }
+}
+
+TEST(order_missed, "Off a few frames after a hand, and those frames could not be read") {
+  Rig r;
+  r.board.on = true;
+  r.run(20);
+  r.blind = true;
+  r.board.hand[KEY_POWER] = true;
+  r.run(0.03);
+  CHECK(!r.board.on);
+  r.board.hand[KEY_POWER] = false;
+  r.set(Mode::OFF);
+  r.run(0.03);
+  r.blind = false;
+  CHECK(!r.run_until(5, [&r] { return r.board.on; }));
 }
 
 TEST(start_off_cut, "Off by hand while the ESP starts, and then a power cut") {

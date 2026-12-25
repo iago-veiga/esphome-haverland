@@ -93,7 +93,7 @@ Add the component to your ESPHome config:
 
 ```yaml
 external_components:
-  - source: github://iago-veiga/esphome-haverland@v0.2.6
+  - source: github://iago-veiga/esphome-haverland@v0.3.0
     components: [haverland]
 
 esp32:

@@ -21,7 +21,7 @@ La documentación técnica está en inglés; este resumen está en castellano.
 
 - **Entidad `climate`** con modos **apagado**, **calor** (manual) y **auto** (el programa
   semanal del propio radiador). Consigna de 5 a 32 °C en pasos de 0,5 °C, en modo manual. La
-  acción (*calentando* o *en espera*) sale del relé.
+  acción es *calentando* con el relé cerrado o si la placa pide calor; si no, *en espera*.
 - **Temperatura de la habitación** que mide el propio radiador, con resolución de 0,5 °C. Solo
   está disponible mientras el display la muestra. Con el radiador o la luz del display
   apagados pasa a *desconocida* tras `temperature_timeout` (10 min por defecto). Mientras tanto, la entidad
@@ -44,12 +44,18 @@ La documentación técnica está en inglés; este resumen está en castellano.
   consigna manual. El ESP vuelve a poner el último modo y la última consigna, se hayan fijado
   desde Home Assistant o desde el panel.
 - **Si solo se reinicia el ESP** (una actualización, un fallo), la placa sigue funcionando: el
-  ESP no repone nada (solo lo hace si encuentra la placa en espera, como tras un corte de luz) y
-  deja el panel como está. Eso sí, ya no sabe la consigna manual. Muestra la última guardada y, en cuanto la pantalla está encendida en modo
-  manual, pulsa ▲ una vez (la primera pulsación solo la enseña) para leer la real.
+  ESP no repone nada y deja el panel como está, también si está apagado. Si el reinicio dejó a
+  medias un cambio pedido desde Home Assistant, lo retoma (tres intentos como mucho). Eso sí, ya
+  no sabe la consigna manual. Muestra la última guardada y, en cuanto la pantalla está encendida
+  en modo manual, pulsa ▲ una vez (la primera pulsación solo la enseña) para leer la real.
+
+- **Quien usa el panel manda sobre el ESP.** Si alguien apaga el radiador con un cambio de Home
+  Assistant a medias, o mientras arranca el ESP, se queda apagado; y lo que se cambia a mano es
+  lo que se repone tras un corte de luz (una vez guardado: 1 s como mucho; la consigna y la luz, 3 s).
 
 Cada cambio se hace como lo haría una persona: una pulsación cada vez, comprobando el display
-antes de la siguiente.
+antes de la siguiente. Si no puede leer el panel, el ESP no pulsa nada (salvo con la acción
+`haverland.press_key`, que es de diagnóstico).
 
 ## Compatibilidad
 
@@ -79,7 +85,7 @@ puesta en marcha están en **[hardware/README.md](hardware/README.md)**.
 
 ```yaml
 external_components:
-  - source: github://iago-veiga/esphome-haverland@v0.2.6
+  - source: github://iago-veiga/esphome-haverland@v0.3.0
     components: [haverland]
 
 esp32:

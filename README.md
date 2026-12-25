@@ -18,7 +18,7 @@ panel buttons still work by hand.
 
 | Entity | Notes |
 |---|---|
-| `climate` | Modes **off** / **heat** (manual) / **auto** (the radiator's own weekly program). Setpoint 5–32 °C in 0.5 °C steps (manual mode). Action *heating* / *idle* from the relay. |
+| `climate` | Modes **off** / **heat** (manual) / **auto** (the radiator's own weekly program). Setpoint 5–32 °C in 0.5 °C steps (manual mode). Action *heating* while the relay is closed or the board calls for heat; otherwise *idle*. |
 | Temperature | Room temperature from the board's own sensor, 0.5 °C resolution, **only while the display shows it**. With the radiator or its display light off it becomes *unknown* after `temperature_timeout`; the `climate` entity can use another room sensor meanwhile (`room_temperature_sensor`). |
 | Power | Estimated: relay closed × rated power (1000 W on an RC8E). Good enough for the Energy dashboard. Published only when the relay changes: integrate it with `total_daily_energy` (or `integration`) using `method: left`, as in the example. |
 | Heating | The relay. |
@@ -37,9 +37,17 @@ setpoint. The ESP puts back the last mode and setpoint (whether set from Home As
 the panel). This can be disabled with `restore_after_power_loss: false`.
 
 When only the ESP restarts (an update, a crash), the board keeps running: the ESP restores
-nothing (it only does so when it finds the board in standby, as after a power cut) and leaves
-the panel as it is. It no longer knows the manual setpoint, though. It shows the last saved one and, as soon as the display is lit in manual mode, presses
-▲ once (the first press only shows the setpoint) to read the real one.
+nothing and leaves the panel as it is, also if it is off. If the restart cut a change from Home
+Assistant short, it takes it up again (three attempts at most). It no longer knows the manual
+setpoint, though. It shows the last saved one and, as soon as the display is lit in manual mode,
+presses ▲ once (the first press only shows the setpoint) to read the real one.
+
+Whoever uses the panel wins over the ESP. If someone turns the radiator off while a change from
+Home Assistant is on its way, or while the ESP is starting, it stays off; and what is changed by
+hand is what a power cut brings back (once saved: 1 s at most, or 3 s for the setpoint and the
+light). The same goes for changing the setpoint the other way, or turning the light off. The ESP
+presses no key while it cannot read the panel (except for the `haverland.press_key` action, which
+is for diagnostics).
 
 ## Compatibility
 
@@ -85,7 +93,7 @@ Add the component to your ESPHome config:
 
 ```yaml
 external_components:
-  - source: github://iago-veiga/esphome-haverland@v0.2.6
+  - source: github://iago-veiga/esphome-haverland@v0.3.0
     components: [haverland]
 
 esp32:
@@ -138,7 +146,7 @@ A complete config, with Wi-Fi, API, energy and diagnostics, is in
 
 | Option | Default | |
 |---|---|---|
-| `heater_power` | `1000` | Rated power in W (RC4E 500, RC6E 750, RC8E 1000, RC10E 1250, RC12E 1500). |
+| `heater_power` | `1000` | Power in W with the relay closed. Rated: RC4E 500, RC6E 750, RC8E 1000, RC10E 1250, RC12E 1500. The real one depends on the voltage (an RC8E draws about 1130 W at 245 V). |
 | `restore_after_power_loss` | `true` | Put back the last mode and setpoint when mains returns. |
 | `temperature_timeout` | `10min` | The panel only shows the room temperature while the radiator and its display light are on. After this long without a reading it becomes unknown instead of going stale. `0s` keeps the last value. |
 | `room_temperature_sensor` | — | Id of another temperature sensor (for example `platform: homeassistant` importing a room sensor) for the `climate` entity's current temperature. |
@@ -177,8 +185,11 @@ The example config exposes both as Home Assistant actions, handy to explore the 
 | The ESP reboots every few minutes; the log shows `Interrupt wdt timeout` with `pm_sleep` / `phy_close_rf` in the backtrace | Wi-Fi power saving, on by default on the ESP32. Set `power_save_mode: none` under `wifi:`. |
 | After a power cut of more than ~10 s the ESP does not come back until RST is pressed | It boots into download mode: GPIO0 rises too slowly. Add the 1 kΩ pull-up from GPIO0 to 3V3 ([hardware](hardware/README.md#gpio0-pull-up-required-on-the-tested-devkit)). |
 | `Noise on the D1 line` warnings | Spurious edges on the frame sync wire. A few are harmless (they are ignored, and a burst mutes the interrupt for 100 ms). Many of them: check the D1 wire and keep it away from the relay, the faston terminals and the power supply. |
+| `The board was running without display scan` | D1 went silent for a while, but the radiator had mains: the D1 wire makes bad contact. What the panel shows afterwards is taken as it is; nothing is restored. |
 | Reading works but no key does, or keys fail only with the cover closed | A key wire (the JP4 strip or the optocouplers' ground) loses contact. Check it with the cover in place but not screwed down. |
-| A goal ends with `Could not reach the goal (100 presses …)` | The panel did not react to the keys for 90 s. The requested state is kept and restored on the next command or power cut. |
+| A goal ends with `Could not reach the goal (… presses …)` | The panel did not get there in 90 s or 100 key presses. The requested state is kept, and restored after the next power cut, unless someone changes the panel. |
+| `Goal given up: the ESP restarted 3 times on the way` | Each attempt to reach the goal ended in a restart of the ESP. If they come when the relay closes, it is interference: keep the harness away from the relay and mains wires, and add decoupling capacitors next to the ESP. |
+| The energy does not match your meter | `heater_power` is the rated power at 230 V. The real one goes with the square of the voltage: measure it (or read the step on the house meter when the relay closes) and set that. |
 
 ## Safety
 
@@ -197,13 +208,13 @@ The example config exposes both as Home Assistant actions, handy to explore the 
 
 | Path | Contents |
 |---|---|
-| [components/haverland](components/haverland) | The ESPHome component. `marsan.*` is the panel decoder, plain C++ with no ESP dependency. |
+| [components/haverland](components/haverland) | The ESPHome component. `marsan.*` is the panel decoder and `controller.*` decides which key to press; both are plain C++ with no ESP dependency. |
 | [examples](examples) | Example ESPHome config. |
 | [hardware](hardware) | Wiring, parts, perfboard plans, power supply, bring-up. |
 | [docs](docs) | How the panel works, and how to investigate other boards. |
 | [tools/bench](tools/bench) | Bench firmware (PlatformIO) to check the harness step by step. |
 | [tools/api](tools/api) | Small Python scripts to drive the radiator through the ESPHome API. |
-| [captures](captures) · [test](test) | Real logic-analyzer captures, and decoder tests built from them (`make test`). |
+| [captures](captures) · [test](test) | Real logic-analyzer captures, decoder tests built from them, and controller and component tests against a simulated panel (`make test`). |
 
 ## License and trademarks
 

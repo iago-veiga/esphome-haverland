@@ -6,21 +6,26 @@ on:
 
 jobs:
   decoder:
-    name: Decoder tests
+    name: Decoder, controller and component tests
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - run: make test
 
   esphome:
-    name: ESPHome example
+    name: ESPHome example (${{ matrix.esphome }})
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        # 2026.12 moved to ESP-IDF 6.
+        esphome: ["2026.11.0", "2026.12.1"]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: "3.13"
-      - run: pip install esphome==2026.11.0
+      - run: pip install esphome==${{ matrix.esphome }}
       - run: cp examples/secrets.example.yaml examples/secrets.yaml
       - run: esphome compile examples/haverland-rce.yaml
 

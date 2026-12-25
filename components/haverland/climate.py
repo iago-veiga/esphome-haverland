@@ -186,7 +186,7 @@ CONFIG_SCHEMA = cv.All(
 
 
 async def to_code(config):
-    # The key presses are timed with a gptimer (driver/gptimer.h). ESP-IDF 6
+    # The display is sampled with a gptimer (driver/gptimer.h). ESP-IDF 6
     # (ESPHome 2026.12) leaves esp_driver_gptimer out unless a component asks.
     if include_builtin_idf_component is not None:
         include_builtin_idf_component("esp_driver_gptimer")

@@ -95,7 +95,9 @@ std::string text(const Frame &f) {
   for (int i = 0; i < 4; i++) {
     s += glyph(f.dig[i]);
     if (f.dig[i] & SEG_DP) s += '.';
-    if (i == 1 && (f.d5 & D5_COLON)) s += ':';
+    // The colon belongs to the clock. A blinking bit is reported as lit until it has been still
+    // for a while, so it outlives the clock: not in a number with a decimal point.
+    if (i == 1 && (f.d5 & D5_COLON) && !(f.dig[i] & SEG_DP)) s += ':';
   }
   return s;
 }
@@ -136,6 +138,12 @@ uint64_t Tracker::blinkCandidates() {
   for (auto &d : m.dig) d = SEG_DP;
   m.d5 = 0xFF;
   m.status = ST_PROG | ST_MANUAL | ST_COMFORT | ST_ECO;
+  return m.pack();
+}
+
+uint64_t Tracker::digitSegments() {
+  Frame m;
+  for (auto &d : m.dig) d = 0x7F;
   return m.pack();
 }
 
@@ -222,6 +230,7 @@ bool Tracker::feed(const Frame &f) {
   }
   blink &= blinkCandidates();
   if (blink != blink_) {
+    stable_ |= blink_ & ~blink & raw;  // no longer blinking: it stays as it is now
     blink_ = blink;
     stable_ &= ~blink_;
     changed = valid_;
@@ -235,6 +244,14 @@ bool Tracker::feed(const Frame &f) {
     count_ = 1;
   }
   if (count_ == STABLE_FRAMES && (!valid_ || cand_ != stable_)) {
+    // A blink is a dot or an LED going on and off under the same digits. If the digits change,
+    // so does everything else (the clock, the menu, on and off): start counting again.
+    if (valid_ && ((cand_ ^ stable_) & digitSegments())) {
+      for (auto &h : hist_)
+        for (uint32_t &n : h) n = 0;
+      cand_ |= raw & blink_;
+      blink_ = 0;
+    }
     stable_ = cand_;
     valid_ = true;
     changed = true;

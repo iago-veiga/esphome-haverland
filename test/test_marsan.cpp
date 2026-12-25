@@ -205,6 +205,38 @@ static void units() {
   for (int i = 0; i < Tracker::BLINK_FRAMES + 10; i++) tb.feed(off);
   CHECK(tb.blinkMask() == 0);
   CHECK(tb.stable().status == 0);
+  // Or it stays lit: at no point is it reported as off.
+  Tracker tl;
+  for (int i = 0; i < 200; i++) tl.feed((i / 32) % 2 ? on : off);
+  for (int i = 0; i < Tracker::BLINK_FRAMES + 10; i++) {
+    tl.feed(on);
+    CHECK(tl.stable().status == ST_ECO);
+  }
+  CHECK(tl.blinkMask() == 0);
+
+  // From the clock, with its colon blinking, to the temperature: the texts are not mixed.
+  Frame clock, temp;
+  clock.dig[0] = clock.dig[1] = 0x5B;  // 22:22
+  clock.dig[2] = clock.dig[3] = 0x5B;
+  temp.dig[0] = 0x06, temp.dig[1] = 0x7D | SEG_DP, temp.dig[2] = 0x6D, temp.dig[3] = 0x61;  // 16.5°
+  Tracker tc;
+  for (int i = 0; i < 300; i++) {
+    clock.d5 = (i / 40) % 2 ? D5_COLON : 0;
+    tc.feed(clock);
+  }
+  CHECK(text(tc.stable()) == "22:22");
+  CHECK(Frame::unpack(tc.blinkMask()).d5 == D5_COLON);
+  for (int i = 0; i < 300; i++) {
+    tc.feed(temp);
+    const std::string t = text(tc.stable());
+    CHECK(t == "16.5°" || (i < Tracker::STABLE_FRAMES && t == "22:22"));
+  }
+  CHECK(tc.blinkMask() == 0);
+
+  // Turned on and off several times in a row: the last state counts, not a blink.
+  Tracker to;
+  for (int i = 0; i < 6 * 24; i++) to.feed((i / 24) % 2 ? z : temp);  // ends off
+  CHECK(to.blinkMask() == 0 && blank(to.stable()));
 }
 
 int main() {

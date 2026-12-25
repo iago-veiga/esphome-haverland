@@ -208,6 +208,27 @@ TEST(restart, "What is restored depends on why the ESP starts") {
   }
 }
 
+TEST(goal_off_cut, "Off by hand after the last step towards 25 C, then unplugged") {
+  for (const double delay : {0.5, 0.8, 1.2}) {
+    Esp e;
+    e.run(20);
+    e.set(19.0f);
+    e.run(20);
+    e.set(climate::CLIMATE_MODE_OFF);
+    e.run(40);
+    e.set(25.0f);
+    e.run(10.95);  // the last up key has been released, still in the gap before checking
+    CHECK(e.board.on && e.board.setpoint == 25.0f && !e.board.esp[KEY_UP]);
+    e.hand(KEY_POWER);
+    e.run(delay - 0.2);  // hand() has already taken 0.2 s
+    CHECK(!e.board.on && e.panel.state == "off");
+    e.board.power_cut();
+    e.board.mains = true;
+    e.start(ESP_RST_POWERON);
+    CHECK(!e.run_until(30, [&e] { return e.board.on; }));
+  }
+}
+
 TEST(old_flash, "The flash as v0.2.6 left it, without the goal") {
   Esp e;
   e.run(20);

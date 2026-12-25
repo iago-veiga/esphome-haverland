@@ -1499,6 +1499,69 @@ TEST(read_and_off, "The light turned on by hand to read it, then turned off and 
   }
 }
 
+// Whatever the ESP is doing, off is off: a power cut half a second later does not bring it back.
+TEST(off_and_cut, "Turned off at any moment of any order, and unplugged half a second later") {
+  struct Case {
+    const char *name;
+    std::function<void(Rig &)> before, order;
+  };
+  const auto at_19 = [](Rig &r) {
+    r.set(19.0f);
+    r.run(20);
+  };
+  const auto off = [at_19](Rig &r) {
+    at_19(r);
+    r.set(Mode::OFF);
+    r.run(65);
+  };
+  const auto dark = [at_19](Rig &r) {
+    at_19(r);
+    r.c->set_light(false, r.now());
+    r.run(20);
+  };
+  const auto to_25 = [](Rig &r) { r.set(25.0f); };
+  const auto to_program = [](Rig &r) { r.set(Mode::AUTO); };
+  const Case cases[] = {
+      {"off, 25 C", off, to_25},
+      {"off, program", off, to_program},
+      {"off, on by hand", off, [](Rig &r) { r.hand(KEY_POWER); }},
+      {"19 C, 25 C", at_19, to_25},
+      {"19 C, program", at_19, to_program},
+      {"19 C, a power cut", at_19, [](Rig &r) { r.power_cut(5); }},
+      {"19 C, light off", at_19, [](Rig &r) { r.c->set_light(false, r.now()); }},
+      {"light off, 25 C", dark, to_25},
+      {"light off, light on", dark, [](Rig &r) { r.c->set_light(true, r.now()); }},
+  };
+  int tried = 0;
+  for (const Case &k : cases) {
+    for (const bool by_hand : {true, false}) {
+      for (double t = 0.05; t < 13; t += 0.23) {
+        Rig r;
+        r.run(20);
+        k.before(r);
+        k.order(r);
+        r.run(t);
+        if (!r.board.on || r.board.esp[KEY_POWER])
+          continue;
+        if (by_hand)
+          r.hand(KEY_POWER);
+        else
+          r.set(Mode::OFF);
+        r.run(by_hand ? 0.3 : 0.5);
+        if (by_hand && r.board.on)
+          continue;  // that press did something else
+        r.power_cut(5);
+        tried++;
+        if (r.run_until(30, [&r] { return r.board.on; })) {
+          std::printf("    %s, off %s after %.2f s\n", k.name, by_hand ? "by hand" : "from Home Assistant", t);
+          CHECK(!r.board.on);
+        }
+      }
+    }
+  }
+  CHECK(tried > 700);
+}
+
 // Without arguments, every test; with a word, only those with it in the name, and their log. With
 // two numbers after it, the first seed and how many (the log, if it is only one).
 int main(int argc, char **argv) {

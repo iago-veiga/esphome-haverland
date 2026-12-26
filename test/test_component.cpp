@@ -234,12 +234,42 @@ TEST(old_flash, "The flash as v0.2.6 left it, without the goal") {
   e.run(20);
   e.set(21.0f);
   e.run(20);
-  CHECK(sim.nvs.size() == 3 && sim.nvs.erase(0x48415647) == 1);
+  CHECK(sim.nvs.size() == 4 && sim.nvs.erase(0x48415653) == 1 && sim.nvs.erase(0x48415647) == 1);
   e.board.power_cut();
   e.board.mains = true;
   e.start(ESP_RST_POWERON);
   e.run(30);
   CHECK(e.board.on && e.board.setpoint == 21.0f);
+}
+
+TEST(factory_setpoint, "Turned on by hand after a power cut while off, with the ESP restarting: the last setpoint") {
+  for (const bool old : {false, true}) {  // the flash as v0.3.0 left it: put back too, as the cut comes later
+    Esp e;
+    e.run(20);
+    e.set(19.0f);
+    e.run(20);
+    e.set(climate::CLIMATE_MODE_OFF);
+    e.run(20);
+    if (old)
+      CHECK(sim.nvs.erase(0x48415653) == 1);
+    e.board.power_cut();
+    e.board.mains = true;
+    e.start(ESP_RST_POWERON);
+    e.run(20);
+    CHECK(!e.board.on && sim.nvs.at(0x48415653)[0] == 1);
+    e.hand(KEY_POWER);
+    e.run(1);
+    e.hand(KEY_OK);
+    e.run(1);
+    e.start(ESP_RST_INT_WDT);
+    e.run(5);
+    e.hand(KEY_MANUAL);
+    e.run(12);
+    CHECK(e.board.on && e.board.manual && e.board.setpoint == 22.0f && e.c->target_temperature == 19.0f);
+    e.run(20);
+    CHECK(e.board.on && e.board.setpoint == 19.0f && e.c->target_temperature == 19.0f);
+    CHECK(sim.nvs.at(0x48415653)[0] == 0);
+  }
 }
 
 TEST(old_goal, "Back to v0.2.6 with a goal pending, turned off, and forward again: it stays off") {

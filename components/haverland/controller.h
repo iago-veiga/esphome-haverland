@@ -53,11 +53,14 @@ struct Saved {
   // 0: no goal in progress. If the ESP restarts halfway, the goal is taken up again; this counts
   // the attempts.
   uint8_t goal_tries{0};
+  // The board is at its factory setpoint, after a power cut, and nobody has chosen another one
+  // since: the one that counts is still the one above.
+  bool setpoint_lost{false};
 
   bool operator==(const Saved &o) const {
     const bool same_setpoint = this->setpoint == o.setpoint || (std::isnan(this->setpoint) && std::isnan(o.setpoint));
     return same_setpoint && this->mode == o.mode && this->light == o.light && this->peek == o.peek &&
-           this->goal_tries == o.goal_tries;
+           this->goal_tries == o.goal_tries && this->setpoint_lost == o.setpoint_lost;
   }
 };
 // The goal could not be reached: mode and setpoint are what was asked for, not what the panel
@@ -100,6 +103,8 @@ class Controller {
   // board was too. After a crash, a watchdog or an update, the board has kept running.
   void begin(const Saved &saved, bool power_on) {
     this->saved_ = this->written_ = saved;
+    if (!this->restore_after_power_loss_ || std::isnan(saved.setpoint))
+      this->saved_.setpoint_lost = false;  // nothing to put back
     this->power_lost_ = power_on;
   }
 
@@ -148,6 +153,8 @@ class Controller {
   void press_(Key key, uint32_t ms = 150);
   void press_for_goal_(Key key, Ms now, uint32_t ms = 150);
   bool given_up_() const { return this->saved_.goal_tries == GOAL_GIVEN_UP; }
+  void lose_setpoint_(Ms now);
+  void keep_setpoint_(Ms now);
   bool adopt_panel_();
   void remember_panel_(Ms now);
   void store_(Ms now, Ms delay);

@@ -149,6 +149,7 @@ void HaverlandClimate::setup() {
   this->pref_ = this->make_entity_preference<Persisted>(0x48415645);  // 'HAVE'
   this->light_pref_ = this->make_entity_preference<PersistedLight>(0x4841564C);  // 'HAVL'
   this->goal_pref_ = this->make_entity_preference<PersistedGoal>(0x48415647);  // 'HAVG'
+  this->setpoint_pref_ = this->make_entity_preference<PersistedSetpoint>(0x48415653);  // 'HAVS'
   marsan::Saved saved;
   Persisted p;
   if (this->pref_.load(&p)) {
@@ -163,6 +164,9 @@ void HaverlandClimate::setup() {
   PersistedGoal g;
   if (this->goal_pref_.load(&g))
     saved.goal_tries = g.tries;
+  PersistedSetpoint sp;
+  if (this->setpoint_pref_.load(&sp))
+    saved.setpoint_lost = sp.lost != 0;
   this->controller_.begin(saved, started_by_power_on());
   this->publish_light_switches_();
 
@@ -486,9 +490,11 @@ void HaverlandClimate::save(const marsan::Saved &saved) {
   const Persisted p{static_cast<uint8_t>(saved.mode), saved.setpoint};
   const PersistedLight lp{static_cast<uint8_t>(saved.light), static_cast<uint8_t>(saved.peek)};
   const PersistedGoal g{saved.goal_tries};
+  const PersistedSetpoint sp{static_cast<uint8_t>(saved.setpoint_lost)};
   this->pref_.save(&p);
   this->light_pref_.save(&lp);
   this->goal_pref_.save(&g);
+  this->setpoint_pref_.save(&sp);
   this->publish_light_switches_();
 }
 

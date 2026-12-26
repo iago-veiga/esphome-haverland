@@ -1562,6 +1562,359 @@ TEST(off_and_cut, "Turned off at any moment of any order, and unplugged half a s
   CHECK(tried > 700);
 }
 
+// Off at 19 °C, and a power cut: the board is off and at its factory setpoint, 22 °C.
+static void cut_while_off(Rig &r) {
+  r.run(20);
+  r.set(19.0f);
+  r.run(20);
+  r.set(Mode::OFF);
+  r.run(20);
+  r.power_cut(5);
+  r.run(30);
+  CHECK(!r.board.on && !r.board.first && r.board.setpoint == 22.0f && r.flash.setpoint_lost);
+}
+// The first time after a power cut: Pr:Hd, program mode and, from there, manual.
+static void on_by_hand(Rig &r) {
+  r.hand(KEY_POWER);
+  r.run(1);
+  if (r.board.first)
+    r.hand(KEY_OK);
+  r.run(1);
+  if (r.board.on && !r.board.manual)
+    r.hand(KEY_MANUAL);
+}
+
+TEST(factory_setpoint, "Turned on by hand after a power cut while it was off: the last setpoint is put back") {
+  for (const bool light : {true, false}) {
+    Rig r;
+    cut_while_off(r);
+    if (!light)
+      r.c->set_light(false, r.now());
+    const int presses = r.presses;
+    on_by_hand(r);
+    r.run(13);
+    CHECK(r.presses == presses && r.c->target() == 19.0f);  // the panel is left to them for a while
+    r.run(20);
+    CHECK(r.board.on && r.board.manual && r.board.setpoint == 19.0f && r.c->target() == 19.0f);
+    CHECK(r.board.light == light);
+    CHECK(r.flash.mode == Mode::HEAT && r.flash.setpoint == 19.0f && !r.flash.setpoint_lost && r.flash.goal_tries == 0);
+    // Only once: from now on, the panel is what counts.
+    r.hand(KEY_UP);
+    r.hand(KEY_UP);
+    const float chosen = r.board.setpoint;
+    r.run(60);
+    CHECK(chosen > 19.0f && r.board.setpoint == chosen && r.flash.setpoint == chosen);
+  }
+}
+
+TEST(factory_board_only, "The same if only the board loses its mains") {
+  Rig r;
+  r.run(20);
+  r.set(19.0f);
+  r.run(20);
+  r.set(Mode::OFF);
+  r.run(20);
+  r.board.power_cut();
+  r.run(5);
+  r.board.mains = true;
+  r.run(20);
+  CHECK(!r.board.on);
+  on_by_hand(r);
+  r.run(40);
+  CHECK(r.board.on && r.board.setpoint == 19.0f && r.c->target() == 19.0f);
+}
+
+TEST(factory_early, "Turned on by hand before the ESP has decided what to restore") {
+  Rig r;
+  r.run(20);
+  r.set(19.0f);
+  r.run(20);
+  r.power_cut(5);
+  r.run(0.4);
+  r.hand(KEY_POWER);
+  r.run(0.5);
+  r.hand(KEY_OK);
+  r.run(0.5);
+  r.hand(KEY_MANUAL);
+  r.run(40);
+  CHECK(r.board.on && r.board.setpoint == 19.0f && r.flash.setpoint == 19.0f);
+}
+
+TEST(factory_touched, "Turned on by hand after a power cut, and up or down pressed: their setpoint stays") {
+  for (const int times : {1, 2, 4}) {  // the first one only shows it
+    for (const Key key : {KEY_UP, KEY_DOWN}) {
+      for (const double wait : {0.3, 5.0, 12.0}) {
+        for (const double crash : {0.0, 0.3, 2.0, 5.0}) {  // seconds later; 0: it does not
+          Rig r;
+          cut_while_off(r);
+          on_by_hand(r);
+          r.run(wait);
+          for (int i = 0; i < times; i++)
+            r.hand(key);
+          const float chosen = r.board.setpoint;
+          CHECK(chosen == 22.0f + (key == KEY_UP ? 0.5f : -0.5f) * (times - 1));
+          if (crash > 0) {
+            r.run(crash);
+            r.crash(2);
+          }
+          r.run(60);
+          CHECK(r.board.on && r.board.setpoint == chosen && r.c->target() == chosen);
+          CHECK(r.flash.setpoint == chosen && !r.flash.setpoint_lost);
+        }
+      }
+    }
+  }
+}
+
+TEST(factory_restart, "Turning it on restarts the ESP, with the factory setpoint: the last one is still put back") {
+  for (const int crashes : {1, 2}) {
+    Rig r;
+    cut_while_off(r);
+    r.crash_on_relay(crashes);
+    on_by_hand(r);
+    r.run(10);
+    if (!r.board.manual)
+      r.hand(KEY_MANUAL);
+    r.run(60);
+    CHECK(r.crashes == 2 && r.board.on && r.board.manual);  // the power cut counts as one
+    CHECK(r.board.setpoint == 19.0f && r.flash.setpoint == 19.0f);
+  }
+  // And if it restarts halfway.
+  for (double t = 0; t < 8; t += 0.3) {
+    Rig r;
+    cut_while_off(r);
+    on_by_hand(r);
+    CHECK(r.run_until(30, [&r] { return r.c->goal_active(); }));
+    r.run(t);
+    r.crash(3);
+    r.run(60);
+    CHECK(r.board.on && r.board.setpoint == 19.0f && r.flash.setpoint == 19.0f && !r.flash.setpoint_lost);
+  }
+}
+
+TEST(factory_off, "Turned off while the last setpoint is put back: it stays off, and the setpoint waits") {
+  int halfway = 0;
+  for (const bool by_hand : {true, false}) {
+    for (double t = 14.6; t < 22; t += 0.05) {  // from just before it starts until it is done
+      Rig r;
+      cut_while_off(r);
+      on_by_hand(r);
+      r.run(t);
+      halfway += r.c->goal_active();
+      if (by_hand)
+        r.hand(KEY_POWER);
+      else
+        r.set(Mode::OFF);
+      r.run(by_hand ? 0 : 1);
+      CHECK(!r.board.on);
+      CHECK(!r.run_until(40, [&r] { return r.board.on; }));
+      CHECK(r.flash.mode == Mode::OFF && r.flash.setpoint == 19.0f);
+      on_by_hand(r);
+      r.run(40);
+      CHECK(r.board.on && r.board.manual && r.board.setpoint == 19.0f && r.flash.setpoint == 19.0f);
+    }
+  }
+  CHECK(halfway > 150);
+}
+
+TEST(factory_changed, "Raised by hand while the last setpoint is put back: the hand wins") {
+  int raised = 0;
+  for (const int times : {1, 3}) {
+    for (double t = 0.1; t < 5; t += 0.1) {
+      Rig r;
+      cut_while_off(r);
+      on_by_hand(r);
+      CHECK(r.run_until(30, [&r] { return r.c->goal_active(); }));
+      r.run(t);
+      if (std::count(r.board.esp, r.board.esp + KEY_COUNT, true) != 0)
+        continue;  // both keys at once are one press
+      const float from = r.board.setpoint;
+      r.hand(KEY_UP);
+      if (r.board.setpoint <= from || !r.logged("changed on the panel"))
+        continue;  // that press only showed it, or the ESP was already going down again
+      raised++;
+      for (int i = 1; i < times; i++)
+        r.hand(KEY_UP);
+      const float chosen = r.board.setpoint;
+      CHECK(chosen == from + 0.5f * times);
+      r.run(60);
+      CHECK(r.board.on && r.board.setpoint == chosen && r.flash.setpoint == chosen && !r.flash.setpoint_lost);
+    }
+  }
+  CHECK(raised > 20);
+}
+
+TEST(factory_start_touched, "Up pressed by hand while the ESP restarts, with the factory setpoint: it stays") {
+  for (const double down : {0.5, 1.0, 1.5}) {
+    Rig r;
+    cut_while_off(r);
+    on_by_hand(r);
+    r.run(3);
+    r.crash(down);
+    r.run(0.1);
+    r.hand(KEY_UP);
+    r.hand(KEY_UP);
+    CHECK(!r.c && r.flash.setpoint_lost);  // nobody has seen it
+    r.run(60);
+    CHECK(r.board.on && r.board.setpoint == 22.5f && r.flash.setpoint == 22.5f);
+  }
+}
+
+TEST(factory_orders, "Orders after a power cut, and then manual by hand or from Home Assistant") {
+  Rig r;  // off, when it is off
+  cut_while_off(r);
+  r.set(Mode::OFF);
+  r.run(20);
+  on_by_hand(r);
+  r.run(40);
+  CHECK(r.board.setpoint == 19.0f);
+
+  Rig p;  // program
+  cut_while_off(p);
+  p.set(Mode::AUTO);
+  p.run(20);
+  CHECK(p.board.on && !p.board.manual && p.flash.setpoint_lost);
+  p.hand(KEY_MANUAL);
+  p.run(40);
+  CHECK(p.board.manual && p.board.setpoint == 19.0f);
+
+  Rig q;  // turned on by hand and, before the ESP puts it back, manual from Home Assistant
+  cut_while_off(q);
+  on_by_hand(q);
+  q.run(3);
+  q.set(Mode::HEAT);
+  CHECK(q.c->target() == 19.0f);
+  q.run(20);
+  CHECK(q.board.setpoint == 19.0f && !q.flash.setpoint_lost);
+
+  Rig h;  // the same, but it had been turned off halfway to the last setpoint
+  cut_while_off(h);
+  on_by_hand(h);
+  CHECK(h.run_until(30, [&h] { return h.board.setpoint == 20.5f && !h.board.esp[KEY_DOWN]; }));
+  h.hand(KEY_POWER);
+  h.run(5);
+  on_by_hand(h);
+  h.run(3);
+  CHECK(h.board.on && h.board.setpoint == 20.5f);
+  h.set(Mode::HEAT);
+  CHECK(h.c->target() == 19.0f);
+  h.run(20);
+  CHECK(h.board.setpoint == 19.0f && h.flash.setpoint == 19.0f);
+
+  Rig o;  // off with a setpoint, as mains comes back
+  o.run(20);
+  o.set(19.0f);
+  o.run(20);
+  o.power_cut(5);
+  o.run(0.5);
+  o.set(Mode::OFF, 17.0f);
+  o.run(20);
+  CHECK(!o.board.on);
+  on_by_hand(o);
+  o.run(40);
+  CHECK(o.board.on && o.board.setpoint == 17.0f);
+}
+
+TEST(factory_kept, "Nothing to put back: restore disabled, or no setpoint known") {
+  for (const bool restore : {true, false}) {
+    Rig r(false);
+    r.restore = restore;
+    if (!restore)
+      r.flash.setpoint = 19, r.flash.setpoint_lost = true;  // as it was when it was enabled
+    r.board.power_cut();
+    r.board.mains = true;
+    r.start(true);
+    r.run(20);
+    on_by_hand(r);
+    r.run(40);
+    CHECK(r.board.on && r.board.setpoint == 22.0f && r.c->target() == 22.0f);
+    CHECK(r.flash.setpoint == 22.0f && !r.flash.setpoint_lost);
+  }
+}
+
+TEST(factory_give_up, "The last setpoint cannot be put back: given up, not tried forever") {
+  Rig r;
+  cut_while_off(r);
+  on_by_hand(r);
+  r.board.dead_keys = true;
+  r.run(120);
+  CHECK(!r.c->goal_active() && r.logged("Could not reach the goal"));
+  r.run(10);
+  const int presses = r.presses;
+  r.run(300);
+  CHECK(r.presses == presses);
+  r.board.dead_keys = false;
+  r.hand(KEY_POWER);
+  r.run(20);
+  on_by_hand(r);  // someone is there: another try
+  r.run(60);
+  CHECK(r.board.on && r.board.setpoint == 19.0f);
+}
+
+// Without Home Assistant: hands, power cuts and restarts of the ESP. Whether it is on, and the
+// setpoint in manual, are what the last hand left.
+TEST(only_hands, "Hands, power cuts and restarts, without orders: always as the last hand left it") {
+  for (unsigned seed = first_seed; seed < first_seed + seeds; seed++) {
+    std::mt19937 rnd(seed);
+    const auto pick = [&rnd](int n) { return (int) (rnd() % n); };
+    const int before = failures;
+    Rig r;
+    r.board.room = 15 + pick(16) * 0.5f;
+    r.run(20);
+    float chosen = 15.0f + pick(20) * 0.5f;
+    r.set(chosen);
+    r.run(30);
+    for (int i = 0; i < 14 && failures == before; i++) {
+      const bool busy = !r.c || r.c->goal_active();
+      switch (pick(7)) {
+        case 0: case 1:
+          if (r.board.on)
+            r.hand(KEY_POWER);
+          else
+            on_by_hand(r);
+          break;
+        case 2: case 3:
+          if (!r.board.on || !r.board.manual || busy)
+            break;
+          for (int n = 1 + pick(4), key = pick(2) ? KEY_UP : KEY_DOWN; n > 0; n--)
+            r.hand((Key) key);
+          chosen = r.board.setpoint;
+          CHECK(r.run_until(10, [&r] { return r.c != nullptr; }));
+          r.run(4);  // the ESP has to see it, too
+          break;
+        case 4: {
+          r.run(4);  // everything is saved
+          const bool was_on = r.board.on;
+          r.power_cut(1 + pick(5));
+          r.run(30);
+          CHECK(r.board.on == was_on);
+          break;
+        }
+        case 5:
+          r.run(pick(2) ? 0.3 : 4);
+          r.crash(1 + pick(4));
+          break;
+        case 6:
+          r.crash_on_relay(pick(2));
+          break;
+      }
+      const bool is_on = r.board.on;
+      r.run(pick(3) == 0 ? 1 + pick(20) : 45);
+      CHECK(r.board.on == is_on && !r.board.first);
+      if (r.run_until(5, [&r] { return r.c != nullptr; }) && pick(2)) {
+        r.run(45);
+        CHECK(!r.board.on || !r.board.manual || r.board.setpoint == chosen);
+        CHECK(!r.board.on || !r.board.manual || r.c->target() == chosen);
+        CHECK(r.flash.setpoint == chosen && !r.c->goal_active());
+      }
+    }
+    if (failures != before) {
+      std::printf("  seed %u\n", seed);
+      break;
+    }
+  }
+}
+
 // Without arguments, every test; with a word, only those with it in the name, and their log. With
 // two numbers after it, the first seed and how many (the log, if it is only one).
 int main(int argc, char **argv) {

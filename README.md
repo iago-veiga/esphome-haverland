@@ -34,7 +34,10 @@ sees.
 
 After a power cut the original board always comes back **off** and forgets the manual
 setpoint. The ESP puts back the last mode and setpoint (whether set from Home Assistant or on
-the panel). This can be disabled with `restore_after_power_loss: false`.
+the panel). If the radiator was off, it stays off, and the setpoint waits: when someone turns it on
+at the panel in manual mode and does not press ▲ or ▼ in the next 15 s, the ESP puts back the last
+one instead of leaving the factory one. All this can be disabled with
+`restore_after_power_loss: false`.
 
 When only the ESP restarts (an update, a crash), the board keeps running: the ESP restores
 nothing and leaves the panel as it is, also if it is off. If the restart cut a change from Home

@@ -115,8 +115,8 @@ segments a, f, g: `21.5°`. The setpoint looks the same without it: `22.0 `.
 - **No keypad lock** on this board: the only protection is that the menu needs PROG held for
   ~2 s (the manual says 1.5 s). The ▲+▼ "Loc" lock in later manuals does not exist here.
 - **While the menu is open the relay stays open** (no heating).
-- **Power cut:** comes back in standby, the manual setpoint goes back to the factory
-  value, 23 °C on the board in use.
+- **Power cut:** comes back in standby, the manual setpoint is lost. The
+  board in use has come back at 23 °C and, another day, at about 16 °C (worked out from the steps).
   The clock survives cuts of up to ~20 minutes (manual; probably a supercapacitor); after a
   longer cut, or soon after installation, it restarts at 00:00 Monday. Plans and comfort/eco
   temperatures are always kept.

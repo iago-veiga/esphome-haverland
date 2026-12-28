@@ -54,6 +54,10 @@ struct PersistedGoal {
   uint8_t tries;  // marsan::Saved::goal_tries; what was asked for is in Persisted
 } __attribute__((packed));
 
+struct PersistedSetpoint {
+  uint8_t lost;  // marsan::Saved::setpoint_lost
+} __attribute__((packed));
+
 class HaverlandClimate;
 
 // Switches that belong to the climate entity: the display light and the temperature peek.
@@ -204,6 +208,7 @@ class HaverlandClimate : public climate::Climate, public Component, public marsa
   ESPPreferenceObject pref_;
   ESPPreferenceObject light_pref_;
   ESPPreferenceObject goal_pref_;
+  ESPPreferenceObject setpoint_pref_;
 };
 
 }  // namespace esphome::haverland

@@ -310,6 +310,10 @@ void Controller::on_hand_(Panel prev, bool setpoint_touched, Ms since, Ms now) {
   this->hand_ms_ = now;
   this->light_tries_ = 0;
   this->peek_active_ = false;  // leave the light to them
+  if (this->starting_ && this->power_lost_)
+    this->lose_setpoint_(now);
+  if (setpoint_touched)
+    this->keep_setpoint_(now);
   const bool light_on = prev == Panel::DISPLAY_OFF && lit(this->panel_);
   const bool light_off = lit(prev) && this->panel_ == Panel::DISPLAY_OFF;
   if ((light_on || light_off) && this->saved_.light != light_on) {
@@ -362,6 +366,8 @@ void Controller::on_goal_change_(Panel prev, float prev_setpoint, Ms since, Ms n
   if (!away && !other_mode && !menu)
     return;
   this->hand_ms_ = now;
+  if (away)
+    this->keep_setpoint_(now);
   this->adopt_panel_();
   this->finish_goal_("changed on the panel", now);
 }
@@ -431,7 +437,8 @@ void Controller::set(const Mode *mode, const float *setpoint, Ms now) {
   } else {
     // The one in use, unless another one has been asked for: it is still on its way, or waiting
     // for the next time in manual.
-    const bool asked = this->goal_active_ || this->given_up_() || this->observed_mode_() != Mode::HEAT;
+    const bool asked = this->goal_active_ || this->given_up_() || this->saved_.setpoint_lost ||
+                       this->observed_mode_() != Mode::HEAT;
     sp = asked ? this->saved_.setpoint : this->setpoint_;
     if (std::isnan(sp))
       sp = asked ? this->setpoint_ : this->saved_.setpoint;
@@ -439,8 +446,11 @@ void Controller::set(const Mode *mode, const float *setpoint, Ms now) {
 
   this->saved_.mode = m;
   this->saved_.setpoint = sp;
-  if (!this->no_power_)
+  if (!this->no_power_) {
+    if (this->power_lost_ && !running(this->panel_))
+      this->lose_setpoint_(now);
     this->starting_ = this->power_lost_ = false;  // nothing to restore: this is what they want
+  }
   this->start_goal_(m, sp, now);
   this->log_(LogLevel::INFO, "Goal: mode %s, setpoint %.1f", mode_name(m), this->goal_setpoint_);
   this->host_->changed();
@@ -471,6 +481,25 @@ void Controller::finish_goal_(const char *why, Ms now, uint8_t tries) {
   this->host_->changed();
 }
 
+// The board comes back from a power cut with the factory setpoint. The restore puts back the last
+// one, but if the radiator was off there is nothing to restore: it is put back once someone turns
+// it on in manual (step_light_()). Saved, because turning it on is when the ESP may restart.
+void Controller::lose_setpoint_(Ms now) {
+  if (!this->restore_after_power_loss_ || this->saved_.setpoint_lost || std::isnan(this->saved_.setpoint))
+    return;
+  this->saved_.setpoint_lost = true;
+  this->store_(now, SAVE_MODE_DELAY_MS);
+}
+
+// The setpoint of the board is the one asked for, or someone has used up or down: even if they only
+// looked at it, that is the one they have left.
+void Controller::keep_setpoint_(Ms now) {
+  if (!this->saved_.setpoint_lost)
+    return;
+  this->saved_.setpoint_lost = false;
+  this->store_(now, 0);  // the next press may close the relay
+}
+
 // What the panel shows is what a power cut has to bring back, whoever changed it. Returns whether
 // it is something new.
 bool Controller::adopt_panel_() {
@@ -479,7 +508,7 @@ bool Controller::adopt_panel_() {
   const Saved before = this->saved_;
   this->saved_.mode = this->observed_mode_();
   // After the ESP restarts the setpoint stays unknown until the panel shows it: keep the saved one.
-  if (this->saved_.mode == Mode::HEAT && !std::isnan(this->setpoint_))
+  if (this->saved_.mode == Mode::HEAT && !std::isnan(this->setpoint_) && !this->saved_.setpoint_lost)
     this->saved_.setpoint = this->setpoint_;
   return !(this->saved_ == before);
 }
@@ -585,6 +614,8 @@ void Controller::decide_after_start_(Ms now) {
     return;
   const bool board_reset =
       this->power_lost_ && (this->panel_ == Panel::STANDBY || this->panel_ == Panel::FIRST_START);
+  if (board_reset)
+    this->lose_setpoint_(now);
   this->starting_ = this->power_lost_ = false;
 
   const Mode mode = this->saved_.mode;
@@ -616,6 +647,8 @@ void Controller::decide_after_start_(Ms now) {
     return;
   } else {
     this->log_(LogLevel::INFO, "Board already running (panel %s): nothing to restore", this->panel_name());
+    if (!std::isnan(this->setpoint_))
+      this->keep_setpoint_(now);  // seen since the ESP started, and not because of it: someone is using it
   }
   this->saved_.goal_tries = 0;
   this->adopt_panel_();
@@ -694,8 +727,10 @@ void Controller::step_(Ms now) {
         return this->finish_goal_("manual mode", now);
       if (!this->setpoint_shown_)
         return this->press_for_goal_(KEY_UP, now);  // the first press only shows the setpoint
-      if (std::fabs(this->setpoint_ - this->goal_setpoint_) < 0.25f)
+      if (std::fabs(this->setpoint_ - this->goal_setpoint_) < 0.25f) {
+        this->keep_setpoint_(now);
         return this->finish_goal_("setpoint", now);
+      }
       return this->press_for_goal_(this->setpoint_ < this->goal_setpoint_ ? KEY_UP : KEY_DOWN, now);
   }
 }
@@ -750,6 +785,16 @@ bool Controller::step_light_(Ms now) {
     this->peek_started_ms_ = now;
     this->peek_last_ms_ = now;
     this->press_(KEY_LEFT);
+    return true;
+  }
+
+  // Turned on by hand after a power cut, in manual, and they have not touched the setpoint: put
+  // back the last one. A goal like any other, but it does not turn the radiator on: it is on now, so
+  // if the next frames show it off, someone has turned it off.
+  if (this->saved_.setpoint_lost && this->observed_mode_() == Mode::HEAT && !this->given_up_()) {
+    this->log_(LogLevel::INFO, "Factory setpoint after a power cut: putting back %.1f", this->saved_.setpoint);
+    this->start_goal_(Mode::HEAT, this->saved_.setpoint, now);
+    this->goal_seen_on_ = true;
     return true;
   }
 

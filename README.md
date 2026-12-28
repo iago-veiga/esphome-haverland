@@ -18,7 +18,7 @@ panel buttons still work by hand.
 
 | Entity | Notes |
 |---|---|
-| `climate` | Modes **off** / **heat** (manual) / **auto** (the radiator's own weekly program). Setpoint 5–32 °C in 0.5 °C steps (manual mode). Action *heating* while the relay is closed or the board calls for heat; otherwise *idle*. |
+| `climate` | Modes **off** / **heat** (manual) / **auto** (the radiator's own weekly program). Setpoint 5–32 °C in 0.5 °C steps (manual mode). Changing only the setpoint does not turn the radiator on: it is kept for when it is, from Home Assistant or at the panel (see below). In program mode it switches to manual. Action *heating* while the relay is closed or the board calls for heat; otherwise *idle*. |
 | Temperature | Room temperature from the board's own sensor, 0.5 °C resolution, **only while the display shows it**. With the radiator or its display light off it becomes *unknown* after `temperature_timeout`; the `climate` entity can use another room sensor meanwhile (`room_temperature_sensor`). |
 | Power | Estimated: relay closed × rated power (1000 W on an RC8E). Good enough for the Energy dashboard. Published only when the relay changes: integrate it with `total_daily_energy` (or `integration`) using `method: left`, as in the example. |
 | Heating | The relay. |
@@ -38,6 +38,9 @@ the panel). If the radiator was off, it stays off, and the setpoint waits: when 
 at the panel in manual mode and does not press ▲ or ▼ in the next 15 s, the ESP puts back the last
 one instead of leaving the factory one. All this can be disabled with
 `restore_after_power_loss: false`.
+
+A setpoint asked for from Home Assistant while the radiator is off waits in the same way, with or
+without power cuts.
 
 When only the ESP restarts (an update, a crash), the board keeps running: the ESP restores
 nothing and leaves the panel as it is, also if it is off. If the restart cut a change from Home

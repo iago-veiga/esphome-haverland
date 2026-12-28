@@ -53,8 +53,8 @@ struct Saved {
   // 0: no goal in progress. If the ESP restarts halfway, the goal is taken up again; this counts
   // the attempts.
   uint8_t goal_tries{0};
-  // The board is at its factory setpoint, after a power cut, and nobody has chosen another one
-  // since: the one that counts is still the one above.
+  // The board has another setpoint, and the one that counts is still the one above: it is at its
+  // factory setpoint, after a power cut, or this one was asked for without turning the radiator on.
   bool setpoint_lost{false};
 
   bool operator==(const Saved &o) const {
@@ -103,7 +103,7 @@ class Controller {
   // board was too. After a crash, a watchdog or an update, the board has kept running.
   void begin(const Saved &saved, bool power_on) {
     this->saved_ = this->written_ = saved;
-    if (!this->restore_after_power_loss_ || std::isnan(saved.setpoint))
+    if ((power_on && !this->restore_after_power_loss_) || std::isnan(saved.setpoint))
       this->saved_.setpoint_lost = false;  // nothing to put back
     this->power_lost_ = power_on;
   }
@@ -116,7 +116,8 @@ class Controller {
   // being refreshed. If it is not, dead: nothing has said since then that the board has mains.
   void tick(Ms now, bool scanning, bool dead = true);
 
-  // Requests. set: null what the caller did not ask for.
+  // Requests. set: null what the caller did not ask for. The setpoint alone does not turn the radiator
+  // on: it is kept for when it is.
   void set(const Mode *mode, const float *setpoint, Ms now);
   void set_light(bool on, Ms now);
   void set_peek(bool on, Ms now);
@@ -143,6 +144,7 @@ class Controller {
   void scan_back_(Ms now);
   Panel classify_(const Frame &f) const;
   Mode observed_mode_() const;
+  bool stays_off_() const;
   bool caused_by_esp_(Panel prev, float prev_setpoint, Ms now);
   bool reading_is_current_(Ms now) const;
   Ms since_last_tick_(Ms now);

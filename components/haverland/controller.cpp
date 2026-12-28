@@ -1,5 +1,6 @@
 #include "controller.h"
 
+#include <algorithm>
 #include <cstdarg>
 #include <cstdio>
 
@@ -7,7 +8,10 @@ namespace marsan {
 
 namespace {
 constexpr Ms GAP_MS = 600;  // after releasing a key, before deciding the next
+constexpr uint32_t MAX_PRESS_MS = 10000;  // of haverland.press_key
 constexpr Ms GOAL_TIMEOUT_MS = 90000;
+constexpr Ms MAX_TICK_MS = 1000;   // the most that one tick adds to the time of a goal
+constexpr Ms CLOCK_JUMP_MS = 4000;  // between two ticks: loop() held up for so long is not normal
 constexpr uint16_t GOAL_MAX_PRESSES = 100;
 constexpr Ms BOOT_SCAN_MS = 2000;        // after the ESP starts, before saying there is no scan
 constexpr Ms RESTORE_DELAY_MS = 3000;    // after mains returns, before restoring
@@ -99,7 +103,26 @@ void Controller::feed(const Frame &f, Ms at) {
     this->settled_ms_ = at;
 }
 
+// Time since the last tick, within reason. An order was once given up after 0.9 s, as the relay
+// closed: the clock is the likely culprit, so a jump is logged and does not use up the time of the
+// goal.
+Ms Controller::since_last_tick_(Ms now) {
+  if (this->last_tick_ms_ < 0)
+    return 0;
+  const Ms elapsed = now - this->last_tick_ms_;
+  if (elapsed < 0 || elapsed >= CLOCK_JUMP_MS)
+    this->log_(LogLevel::WARN, "The clock went from %.3f to %.3f s: it has jumped, or the main loop was held up",
+               this->last_tick_ms_ / 1000.0, now / 1000.0);
+  return elapsed < 0 ? 0 : elapsed > MAX_TICK_MS ? MAX_TICK_MS : elapsed;
+}
+
 void Controller::tick(Ms now, bool scanning, bool dead) {
+  this->goal_elapsed_ms_ += this->since_last_tick_(now);
+  this->last_tick_ms_ = now;
+  // None of these can be later than this. If the clock was wrong when they were set, do not wait for it.
+  this->goal_ms_ = std::min(this->goal_ms_, now);
+  this->release_ms_ = std::min(this->release_ms_, now + MAX_PRESS_MS);
+  this->next_action_ms_ = std::min(this->next_action_ms_, now + GOAL_SAVE_RETRY_MS);
   if (this->key_down_ && now >= this->release_ms_) {
     this->host_->key_up(this->key_);
     this->key_down_ = false;
@@ -426,6 +449,7 @@ float Controller::target() const {
 // Writing: goal and key presses
 // ---------------------------------------------------------------------------------------------
 void Controller::set(const Mode *mode, const float *setpoint, Ms now) {
+  this->since_last_tick_(now);  // logs a jump of the clock
   Mode m = mode != nullptr ? *mode : this->mode();
   float sp;
   if (setpoint != nullptr) {
@@ -462,7 +486,7 @@ void Controller::start_goal_(Mode mode, float setpoint, Ms now, uint8_t tries) {
   this->goal_active_ = true;
   this->goal_cut_ = false;
   this->goal_ms_ = now;
-  this->goal_deadline_ms_ = now + GOAL_TIMEOUT_MS;
+  this->goal_elapsed_ms_ = 0;
   this->goal_presses_ = 0;
   this->goal_seen_on_ = this->goal_light_off_ = false;
   this->goal_frames_ = 0;
@@ -584,7 +608,7 @@ void Controller::press_key(Key key, uint32_t ms) {
     this->log_(LogLevel::WARN, "Manual key press refused: another one is in progress");
     return;
   }
-  ms = ms < 50 ? 50 : (ms > 10000 ? 10000 : ms);
+  ms = ms < 50 ? 50 : (ms > MAX_PRESS_MS ? MAX_PRESS_MS : ms);
   this->log_(LogLevel::INFO, "Manual key press: %s, %u ms, display '%s'", key_name(key), (unsigned) ms,
              this->display_text_.c_str());
   this->peek_active_ = false;
@@ -621,7 +645,7 @@ void Controller::decide_after_start_(Ms now) {
   const Mode mode = this->saved_.mode;
   const uint8_t tries = this->saved_.goal_tries;
   if (this->goal_active_) {  // asked for while there was no mains
-    this->goal_deadline_ms_ = now + GOAL_TIMEOUT_MS;
+    this->goal_elapsed_ms_ = 0;
     return;
   } else if (board_reset) {
     if (this->restore_after_power_loss_ && mode != Mode::OFF) {
@@ -670,9 +694,10 @@ void Controller::step_(Ms now) {
   if (this->key_down_ || now < this->next_action_ms_ || this->no_power_)
     return;
   if (this->goal_active_ && !this->starting_ &&
-      (now > this->goal_deadline_ms_ || this->goal_presses_ >= GOAL_MAX_PRESSES)) {
-    this->log_(LogLevel::WARN, "Could not reach the goal (%u presses, panel %s, display '%s')", this->goal_presses_,
-               this->panel_name(), this->display_text_.c_str());
+      (this->goal_elapsed_ms_ > GOAL_TIMEOUT_MS || this->goal_presses_ >= GOAL_MAX_PRESSES)) {
+    this->log_(LogLevel::WARN, "Could not reach the goal (%u presses in %.1f s, panel %s, display '%s')",
+               this->goal_presses_, this->goal_elapsed_ms_ / 1000.0, this->panel_name(),
+               this->display_text_.c_str());
     this->finish_goal_("given up", now, GOAL_GIVEN_UP);
     return;
   }

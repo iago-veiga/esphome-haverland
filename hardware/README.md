@@ -89,6 +89,25 @@ How to check whether a stuck ESP is in download mode: connect the "UART" USB por
 `esptool --before no-reset --after no-reset read-mem 0x60004038`. If it answers, it is in the
 ROM loader; bit 3 is GPIO0 as sampled at boot.
 
+### If the ESP restarts when the relay closes
+
+On the tested radiator the ESP restarts in about one in six relay closings, with
+`interrupt watchdog` or `task watchdog` as the reason and both cores idle, never `brownout`. The
+board keeps running. It points to interference from the relay contact; how it gets in is not known
+yet, and none of the following has been tried. From least to most work, with the radiator
+**unplugged**, one change at a time so that you know which one helped:
+
+1. Check that the 470 µF capacitor of the [power supply](#parts) is fitted, with the right polarity.
+2. Next to the DevKit, between its 5V and GND pins: a 100 nF ceramic capacitor and an electrolytic
+   one (100–470 µF, ≥ 10 V, mind the polarity), with short leads.
+3. Keep the harness, the ESP board and the 5 V wires away from the relay, the grey wire to the
+   element and the mains wires. Where they have to cross, at a right angle.
+4. A clip-on ferrite on the harness, at the ESP end, and another one on the 5 V wires.
+5. If there are `Noise on the D1 line` warnings, 1 nF from GPIO8 to ground, on the perfboard.
+
+To tell whether it has worked, count the restarts and the relay closings over several days: with one
+in six, 20 closings without a restart are about 3 % likely by chance alone.
+
 ### Perfboard plans
 
 Hole-by-hole plans with schematics of one reading channel and one key, the full wire list, and

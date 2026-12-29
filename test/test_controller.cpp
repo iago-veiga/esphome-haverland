@@ -12,6 +12,7 @@
 #include <memory>
 #include <random>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "board.h"
@@ -73,7 +74,10 @@ struct Rig : Host {
     board.mains = true;
     start(true);
   }
-  Ms now() const { return (us - boot_us) / 1000; }
+  Ms now() const { return (us - boot_us) / 1000 + clock_off; }
+  Ms clock_off = 0;  // the clock of the ESP has jumped
+  Ms glitch = 0;     // the next tick reads a wrong time, only once
+  Ms press_glitch = 0;  // or the next key press
 
   void frame() {
     board.step(us);
@@ -88,7 +92,7 @@ struct Rig : Host {
     }
     us += FRAME_US;
     if (c)
-      c->tick(now(), board.mains);
+      c->tick(now() + std::exchange(glitch, 0), board.mains);
     if (c && us >= flush_us) {  // ESPHome writes the preferences every minute
       flash = ram;
       flush_us += 60000000;
@@ -138,7 +142,7 @@ struct Rig : Host {
   Ms key_down(Key key, uint32_t) override {
     board.esp[key] = true;
     presses++;
-    return now();
+    return now() + std::exchange(press_glitch, 0);
   }
   void key_up(Key key) override { board.esp[key] = false; }
   void save(const Saved &s) override { ram = s; }
@@ -1849,6 +1853,68 @@ TEST(factory_give_up, "The last setpoint cannot be put back: given up, not tried
   on_by_hand(r);  // someone is there: another try
   r.run(60);
   CHECK(r.board.on && r.board.setpoint == 19.0f);
+}
+
+// As seen once on a radiator: given up after 0.9 s and one press, with the setpoint not set.
+TEST(clock_jump, "The clock jumps, or is misread once, at any moment of an order: it is obeyed") {
+  for (const Ms off : {90000, 268435, 100000000}) {
+    for (int frames = 0; frames < 120; frames++) {
+      for (const int kind : {0, 1, 2}) {
+        Rig r;
+        r.board.room = 17.5f;
+        r.run(200);
+        r.set(20.0f);
+        for (int i = 0; i < frames; i++)
+          r.frame();
+        if (kind == 0)
+          r.clock_off = off;
+        else
+          r.glitch = kind == 1 ? off : -off;
+        r.run(30);
+        if (!r.board.on || r.board.setpoint != 20.0f || r.c->goal_active() || !r.logged("The clock went from")) {
+          std::printf("    kind %d, %lld ms, after %d frames\n", kind, (long long) off, frames);
+          CHECK(false);
+          return;
+        }
+      }
+    }
+  }
+  // Misread as a key is pressed: that press takes longer, and nothing else.
+  {
+    Rig r;
+    r.run(200);
+    r.press_glitch = 100000000;
+    r.set(20.0f);
+    r.run(40);
+    CHECK(r.board.on && r.board.setpoint == 20.0f && !r.c->goal_active());
+  }
+  // Misread as the order arrives.
+  for (const Ms off : {-90001, -150000, 90000}) {
+    Rig r;
+    r.run(200);
+    const float sp = 20.0f;
+    r.c->set(nullptr, &sp, r.now() + off);
+    r.run(30);
+    CHECK(r.board.on && r.board.setpoint == 20.0f && !r.c->goal_active() && r.logged("The clock went from"));
+  }
+}
+
+TEST(give_up_time, "Given up after 90 s, not before, and no clock warnings on the way") {
+  Rig r;
+  r.run(20);
+  r.blind = true;  // no key is pressed without seeing the panel
+  r.set(20.0f);
+  r.run(89);
+  CHECK(r.c->goal_active());
+  r.run(3);
+  CHECK(!r.c->goal_active() && r.logged("Could not reach the goal") && !r.logged("The clock went from"));
+
+  // A wrong time on the way does not make it wait for longer.
+  r.set(21.0f);
+  r.run(10);
+  r.glitch = -100000000;
+  r.run(83);
+  CHECK(!r.c->goal_active());
 }
 
 // Without Home Assistant: hands, power cuts and restarts of the ESP. Whether it is on, and the

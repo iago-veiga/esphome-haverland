@@ -145,6 +145,7 @@ class Controller {
   Mode observed_mode_() const;
   bool caused_by_esp_(Panel prev, float prev_setpoint, Ms now);
   bool reading_is_current_(Ms now) const;
+  Ms since_last_tick_(Ms now);
   void step_(Ms now);
   void decide_after_start_(Ms now);
   void start_goal_(Mode mode, float setpoint, Ms now, uint8_t tries = 1);
@@ -194,6 +195,7 @@ class Controller {
   Ms demand_ms_{0};        // last time the dot was seen on
   std::string display_text_;
   Ms started_ms_{-1};  // first tick
+  Ms last_tick_ms_{-1};
   bool no_power_{true};
   Ms power_back_ms_{0};
   bool starting_{false};    // the scan is back: decide whether there is something to restore
@@ -207,7 +209,9 @@ class Controller {
   Mode goal_mode_{Mode::OFF};
   float goal_setpoint_{NAN};
   Ms goal_ms_{0};           // when it was asked for: what was read or done before does not count
-  Ms goal_deadline_ms_{0};  // given up after this
+  // How long it has been in progress, added up tick by tick: given up when it is too long. Not a time
+  // to compare with the clock, which may jump (since_last_tick_()).
+  Ms goal_elapsed_ms_{0};
   uint16_t goal_presses_{0};
   uint8_t goal_frames_{0};  // frames read since the goal was set, up to those of a stable reading
   uint8_t goal_saves_{0};   // times it has been written to the flash before a key press

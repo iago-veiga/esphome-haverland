@@ -492,8 +492,11 @@ TEST(no_mains, "Without mains: known after two seconds, and still so 25 days lat
     sim.us += 86400000000LL;
     e.run(1);
     CHECK(e.panel.state == "no mains");
+    // The days go by in one step of the clock, and that is the only thing to warn about.
+    CHECK(e.warnings.find("The clock went from") != std::string::npos);
+    CHECK(e.warnings.find("No display scan") == std::string::npos);
+    e.warnings.clear();
   }
-  CHECK(e.warnings.empty());
 }
 
 TEST(cut_queue, "Frames from before the power cut are not used after it") {

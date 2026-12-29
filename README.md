@@ -191,7 +191,8 @@ The example config exposes both as Home Assistant actions, handy to explore the 
 | `The board was running without display scan` | D1 went silent for a while, but the radiator had mains: the D1 wire makes bad contact. What the panel shows afterwards is taken as it is; nothing is restored. |
 | Reading works but no key does, or keys fail only with the cover closed | A key wire (the JP4 strip or the optocouplers' ground) loses contact. Check it with the cover in place but not screwed down. |
 | A goal ends with `Could not reach the goal (… presses …)` | The panel did not get there in 90 s or 100 key presses. The requested state is kept, and restored after the next power cut, unless someone changes the panel. |
-| `Goal given up: the ESP restarted 3 times on the way` | Each attempt to reach the goal ended in a restart of the ESP. If they come when the relay closes, it is interference: keep the harness away from the relay and mains wires, and add decoupling capacitors next to the ESP. |
+| `The clock went from … to … s` | The time read by the ESP has jumped (or something held up the main loop for over 4 s). The change in progress goes on. If it comes when the relay closes, it is interference: see [hardware](hardware/README.md#if-the-esp-restarts-when-the-relay-closes). |
+| `Goal given up: the ESP restarted 3 times on the way` | Each attempt to reach the goal ended in a restart of the ESP. If they come when the relay closes, it is interference: see [hardware](hardware/README.md#if-the-esp-restarts-when-the-relay-closes). |
 | The energy does not match your meter | `heater_power` is the rated power at 230 V. The real one goes with the square of the voltage: measure it (or read the step on the house meter when the relay closes) and set that. |
 
 ## Safety

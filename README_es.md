@@ -88,7 +88,7 @@ puesta en marcha están en **[hardware/README.md](hardware/README.md)**.
 
 ```yaml
 external_components:
-  - source: github://iago-veiga/esphome-haverland@v0.4.0
+  - source: github://iago-veiga/esphome-haverland@v0.5.0
     components: [haverland]
 
 esp32:

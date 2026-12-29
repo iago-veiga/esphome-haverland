@@ -126,8 +126,8 @@ struct Rig : Host {
   }
   // Home Assistant
   void set(Mode m) { c->set(&m, nullptr, now()); }
-  void set(float sp) { c->set(nullptr, &sp, now()); }
   void set(Mode m, float sp) { c->set(&m, &sp, now()); }
+  void set_only(float sp) { c->set(nullptr, &sp, now()); }
 
   bool logged(const char *what) const {
     return std::any_of(log_lines.begin(), log_lines.end(),
@@ -179,11 +179,11 @@ TEST(turn_on, "Turn on at a setpoint, change it, program mode, turn off") {
   Rig r;
   r.run(20);
   CHECK(r.c->panel() == Panel::STANDBY && r.presses == 0);
-  r.set(21.0f);
+  r.set(Mode::HEAT, 21.0f);
   CHECK(r.c->mode() == Mode::HEAT && r.c->target() == 21.0f);  // published at once
   r.run(20);
   CHECK(r.board.on && r.board.manual && r.board.setpoint == 21.0f && !r.c->goal_active());
-  r.set(23.5f);
+  r.set(Mode::HEAT, 23.5f);
   r.run(20);
   CHECK(r.board.setpoint == 23.5f);
   r.set(Mode::AUTO);
@@ -197,7 +197,7 @@ TEST(turn_on, "Turn on at a setpoint, change it, program mode, turn off") {
 TEST(power_cut, "Power cut: the last mode and setpoint come back") {
   Rig r;
   r.run(20);
-  r.set(19.5f);
+  r.set(Mode::HEAT, 19.5f);
   r.run(100);
   r.power_cut(5);
   r.run(40);
@@ -224,7 +224,7 @@ TEST(no_restore, "Power cut with the restore disabled: the board stays off") {
   r.restore = false;
   r.start(true);
   r.run(20);
-  r.set(19.5f);
+  r.set(Mode::HEAT, 19.5f);
   r.run(100);
   r.power_cut(5);
   r.run(40);
@@ -234,7 +234,7 @@ TEST(no_restore, "Power cut with the restore disabled: the board stays off") {
 TEST(esp_restart, "Only the ESP restarts: the panel is left as it is") {
   Rig r;
   r.run(20);
-  r.set(21.0f);
+  r.set(Mode::HEAT, 21.0f);
   r.run(100);
   r.crash();
   r.run(2);
@@ -248,7 +248,7 @@ TEST(esp_restart, "Only the ESP restarts: the panel is left as it is") {
 TEST(light, "Display light off, peek at the temperature, light turned on by hand") {
   Rig r;
   r.run(20);
-  r.set(21.0f);
+  r.set(Mode::HEAT, 21.0f);
   r.run(20);
   r.c->set_light(false, r.now());
   r.c->set_peek(true, r.now());
@@ -266,7 +266,7 @@ TEST(give_up, "Keys that do nothing: the goal is given up, and kept for the next
   Rig r;
   r.run(20);
   r.board.dead_keys = true;
-  r.set(21.0f);
+  r.set(Mode::HEAT, 21.0f);
   r.run(120);
   CHECK(!r.c->goal_active() && r.logged("Could not reach the goal"));
   CHECK(r.c->mode() == Mode::OFF && r.c->saved().mode == Mode::HEAT);
@@ -275,13 +275,13 @@ TEST(give_up, "Keys that do nothing: the goal is given up, and kept for the next
 TEST(long_idle, "25 days without a key press: a command still works") {
   Rig r;
   r.run(20);
-  r.set(20.0f);
+  r.set(Mode::HEAT, 20.0f);
   r.run(20);
   r.set(Mode::OFF);
   r.run(20);
   r.us += 25LL * 86400 * 1000000;
   r.run(5);
-  r.set(21.0f);
+  r.set(Mode::HEAT, 21.0f);
   r.run(20);
   CHECK(r.board.on && r.board.setpoint == 21.0f);
 }
@@ -289,9 +289,9 @@ TEST(long_idle, "25 days without a key press: a command still works") {
 TEST(mode_after_setpoint, "Setpoint and, before it is reached, the mode in another call") {
   Rig r;
   r.run(20);
-  r.set(20.0f);
+  r.set(Mode::HEAT, 20.0f);
   r.run(20);
-  r.set(23.0f);
+  r.set(Mode::HEAT, 23.0f);
   r.run(0.3);
   r.set(Mode::HEAT);
   CHECK(r.c->target() == 23.0f);
@@ -308,7 +308,7 @@ TEST(mode_after_setpoint, "Setpoint and, before it is reached, the mode in anoth
 TEST(setpoint_with_off, "Off or program with a setpoint: kept for the next time in manual") {
   Rig r;
   r.run(20);
-  r.set(20.0f);
+  r.set(Mode::HEAT, 20.0f);
   r.run(20);
   r.set(Mode::OFF, 17.0f);
   r.run(100);
@@ -323,10 +323,19 @@ TEST(setpoint_with_off, "Off or program with a setpoint: kept for the next time 
   r.run(20);
   CHECK(r.board.manual && r.board.setpoint == 19.0f);
 
-  // Turned on by hand in between: the panel wins.
+  // Turned on by hand: the same, unless they choose another one.
   r.set(Mode::OFF, 17.0f);
   r.run(20);
   r.hand(KEY_POWER);
+  r.run(60);
+  CHECK(r.board.on && r.board.setpoint == 17.0f);
+  r.set(Mode::OFF, 21.0f);
+  r.run(20);
+  r.hand(KEY_POWER);
+  r.run(2);
+  for (int i = 0; i < 5; i++)
+    r.hand(KEY_UP);
+  CHECK(r.board.setpoint == 19.0f);
   r.run(60);
   CHECK(r.board.setpoint == 19.0f);
   r.hand(KEY_UP);
@@ -339,7 +348,7 @@ TEST(setpoint_with_off, "Off or program with a setpoint: kept for the next time 
 TEST(goal_resumed, "The ESP restarts halfway through a goal: it is taken up again") {
   Rig r;
   r.run(20);
-  r.set(20.0f);
+  r.set(Mode::HEAT, 20.0f);
   r.run(20);
   r.set(Mode::OFF);
   r.run(20);
@@ -352,7 +361,7 @@ TEST(goal_resumed, "The ESP restarts halfway through a goal: it is taken up agai
   r.set(Mode::OFF);
   r.run(20);
   r.crash_on_relay(1);
-  r.set(23.0f);
+  r.set(Mode::HEAT, 23.0f);
   r.run(40);
   CHECK(r.crashes == 2);
   CHECK(r.board.on && r.board.manual && r.board.setpoint == 23.0f);
@@ -369,10 +378,10 @@ TEST(goal_resumed, "The ESP restarts halfway through a goal: it is taken up agai
 TEST(goal_resumed_limit, "The ESP keeps restarting: the goal is not taken up forever") {
   Rig r;
   r.run(20);
-  r.set(20.0f);
+  r.set(Mode::HEAT, 20.0f);
   r.run(20);
   r.board.dead_keys = true;
-  r.set(23.0f);
+  r.set(Mode::HEAT, 23.0f);
   for (int i = 0; i < 6; i++) {
     r.run(10);
     r.crash(2);
@@ -390,7 +399,7 @@ TEST(goal_resumed_limit, "The ESP keeps restarting: the goal is not taken up for
 TEST(off_stays_off, "Turned off and the ESP restarts: it stays off") {
   Rig r;
   r.run(20);
-  r.set(21.0f);
+  r.set(Mode::HEAT, 21.0f);
   r.run(100);
   r.set(Mode::OFF);  // from Home Assistant, and a crash before the preferences are written
   r.run(5);
@@ -399,7 +408,7 @@ TEST(off_stays_off, "Turned off and the ESP restarts: it stays off") {
   CHECK(!r.board.on && r.c->mode() == Mode::OFF);
 
   // By hand, while the ESP is starting.
-  r.set(21.0f);
+  r.set(Mode::HEAT, 21.0f);
   r.run(100);
   r.crash();
   r.run(3);
@@ -408,7 +417,7 @@ TEST(off_stays_off, "Turned off and the ESP restarts: it stays off") {
   CHECK(!r.board.on);
 
   // By hand, just after it has started; and then a power cut, much later.
-  r.set(21.0f);
+  r.set(Mode::HEAT, 21.0f);
   r.run(100);
   r.crash();
   r.run(11);
@@ -426,7 +435,7 @@ TEST(hand_off_wins, "Turned off by hand while the ESP was after a goal: it stays
   // With the ESP running.
   Rig r;
   r.run(20);
-  r.set(30.0f);
+  r.set(Mode::HEAT, 30.0f);
   r.run(3);
   CHECK(r.board.on && r.c->goal_active());
   r.hand(KEY_POWER);
@@ -440,7 +449,7 @@ TEST(hand_off_wins, "Turned off by hand while the ESP was after a goal: it stays
   Rig q;
   q.run(20);
   q.crash_on_relay(1);
-  q.set(21.0f);
+  q.set(Mode::HEAT, 21.0f);
   CHECK(q.run_until(10, [&q] { return q.crashes == 1; }));
   q.run(3);
   q.hand(KEY_POWER);
@@ -476,7 +485,7 @@ TEST(saved_without_changes, "The state found at start is saved, even if the disp
 TEST(flash_writes, "Flash writes: few, and none while nothing changes") {
   Rig r;
   r.run(20);
-  r.set(20.0f);
+  r.set(Mode::HEAT, 20.0f);
   r.run(20);
   int writes = r.writes;
   CHECK(writes <= 3);
@@ -492,7 +501,7 @@ TEST(flash_writes, "Flash writes: few, and none while nothing changes") {
 TEST(light_hand, "Light turned back on right after the ESP turns it off: it stays on") {
   Rig r;
   r.run(20);
-  r.set(21.0f);
+  r.set(Mode::HEAT, 21.0f);
   r.run(100);
   r.set(Mode::OFF);
   r.run(20);
@@ -514,7 +523,7 @@ TEST(light_hand, "Light turned back on right after the ESP turns it off: it stay
 TEST(peek_hand, "Someone uses the panel during a peek: the light is left to them for a while") {
   Rig r;
   r.run(20);
-  r.set(21.0f);
+  r.set(Mode::HEAT, 21.0f);
   r.run(20);
   r.c->set_light(false, r.now());
   r.c->set_peek(true, r.now());
@@ -551,7 +560,7 @@ TEST(board_only_power_cut, "Only the board loses power: the setpoint seen before
   r.restore = false;
   r.start(true);
   r.run(20);
-  r.set(19.0f);
+  r.set(Mode::HEAT, 19.0f);
   r.run(20);
   r.board.power_cut();
   r.run(5);
@@ -569,7 +578,7 @@ TEST(board_only_power_cut, "Only the board loses power: the setpoint seen before
 TEST(press_key, "haverland.press_key: refused during a goal, and ends a peek") {
   Rig r;
   r.run(20);
-  r.set(21.0f);
+  r.set(Mode::HEAT, 21.0f);
   r.run(1);
   r.c->press_key(KEY_POWER, 150);
   CHECK(r.logged("Manual key press refused"));
@@ -592,7 +601,7 @@ TEST(hand_off_restart, "Turned off by hand while the ESP restarts after a crash 
     Rig r;
     r.run(20);
     r.crash_on_relay(1);
-    r.set(23.0f);
+    r.set(Mode::HEAT, 23.0f);
     r.run(delay);
     CHECK(r.crashes == 1 && r.board.on);
     r.hand(KEY_POWER);
@@ -607,7 +616,7 @@ TEST(hand_after_power_cut, "Someone uses the panel in the seconds after a power 
     r.restore = restore;
     r.start(true);
     r.run(20);
-    r.set(26.0f);
+    r.set(Mode::HEAT, 26.0f);
     r.run(20);
     r.power_cut(2);
     r.run(0.4);
@@ -630,7 +639,7 @@ TEST(goal_and_board_cut, "The board loses its mains halfway through a goal, and 
     r.restore = restore;
     r.start(true);
     r.run(20);
-    r.set(30.0f);
+    r.set(Mode::HEAT, 30.0f);
     r.run(3);
     CHECK(r.board.on && r.c->goal_active());
     r.board.power_cut();
@@ -716,7 +725,7 @@ TEST(given_up_hand, "Setpoint given up, and then changed by hand: the hand count
   r.board.on = true;
   r.run(20);
   r.board.dead_keys = true;
-  r.set(26.0f);
+  r.set(Mode::HEAT, 26.0f);
   r.run(100);
   CHECK(!r.c->goal_active() && r.flash.setpoint == 26.0f);
   r.board.dead_keys = false;
@@ -731,7 +740,7 @@ TEST(given_up_turned_off, "Heat given up; later it is off and the ESP restarts: 
   r.board.on = true;
   r.run(20);
   r.board.dead_keys = true;
-  r.set(26.0f);
+  r.set(Mode::HEAT, 26.0f);
   r.run(100);
   r.board.dead_keys = false;
   r.crash();
@@ -759,7 +768,7 @@ TEST(crossed_orders, "Heat a moment after off or program, before the panel has c
   for (double gap : {0.05, 0.3, 1.0, 3.0}) {  // and off a moment after heat
     Rig r;
     r.run(20);
-    r.set(23.0f);
+    r.set(Mode::HEAT, 23.0f);
     r.run(gap);
     r.set(Mode::OFF);
     r.run(30);
@@ -773,9 +782,9 @@ TEST(turned_back, "Another setpoint, the other way, at any moment of the way to 
     r.lag = i % 2 ? 0 : 8;
     r.board.on = true;
     r.run(20);
-    r.set(30.0f);
+    r.set(Mode::HEAT, 30.0f);
     r.run(2 + i * 0.0125);
-    r.set(20.0f);
+    r.set(Mode::HEAT, 20.0f);
     r.run(30);
     CHECK(r.board.setpoint == 20.0f && !r.c->goal_active());
   }
@@ -788,7 +797,7 @@ TEST(order_without_mains, "An order while the board has no mains: kept until it 
   r.run(20);
   r.board.power_cut();
   r.run(5);
-  r.set(23.0f);
+  r.set(Mode::HEAT, 23.0f);
   r.run(200);
   r.board.mains = true;
   r.run(40);
@@ -798,7 +807,7 @@ TEST(order_without_mains, "An order while the board has no mains: kept until it 
 TEST(light_off_after_goal, "Light turned off by hand right after a goal: it stays off") {
   Rig r;
   r.run(20);
-  r.set(23.0f);
+  r.set(Mode::HEAT, 23.0f);
   CHECK(r.run_until(10, [&r] { return !r.c->goal_active(); }));
   r.hand(KEY_LEFT);
   r.run(60);
@@ -857,7 +866,7 @@ TEST(redundant_orders, "Off when it is off, program when it is in program: nothi
 TEST(flash_fails, "The flash cannot be written for a while: it is tried again") {
   Rig r;
   r.run(20);
-  r.set(22.0f);
+  r.set(Mode::HEAT, 22.0f);
   r.run(1);
   CHECK(r.flash.goal_tries == 1);
   r.flash_fails = true;
@@ -924,7 +933,7 @@ TEST(off_while_giving_up, "Off by hand as the ESP gives up on a goal: it stays o
   r.run(20);
   r.board.dead_keys = true;
   const int before = r.presses;
-  r.set(30.0f);
+  r.set(Mode::HEAT, 30.0f);
   CHECK(r.run_until(90, [&] { return r.presses == before + 100; }));
   r.run(0.25);
   r.board.dead_keys = false;
@@ -939,7 +948,7 @@ TEST(off_while_giving_up, "Off by hand as the ESP gives up on a goal: it stays o
     Rig q;
     q.board.on = true;
     q.run(20);
-    q.set(30.0f);
+    q.set(Mode::HEAT, 30.0f);
     q.run(2);
     q.blind = true;
     q.run(t);
@@ -979,7 +988,7 @@ TEST(cut_after_hand, "Turned on, off or to program mode by hand, and a power cut
 TEST(first_start_saved, "Left in Pr:Hd by hand after a power cut: another one does not turn it on") {
   Rig r;
   r.run(20);
-  r.set(24.0f);
+  r.set(Mode::HEAT, 24.0f);
   r.run(20);
   r.power_cut(2);
   r.run(0.4);
@@ -995,7 +1004,7 @@ TEST(hand_before_order, "An order waiting for mains, and someone at the panel fi
   Rig r;
   r.board.power_cut();
   r.run(5);
-  r.set(30.0f);
+  r.set(Mode::HEAT, 30.0f);
   r.board.mains = true;
   r.run(0.4);
   r.hand(KEY_POWER);
@@ -1007,20 +1016,20 @@ TEST(hand_during_goal, "The setpoint, the light or the mode changed by hand whil
   Rig r;
   r.board.on = true;
   r.run(20);
-  r.set(30.0f);
+  r.set(Mode::HEAT, 30.0f);
   CHECK(r.run_until(10, [&r] { return r.board.setpoint == 23.0f && !r.board.esp[KEY_UP]; }));
   r.hand(KEY_LEFT);
   r.run(40);
   CHECK(r.board.setpoint == 30.0f && !r.board.light && !r.flash.light);  // only the light
 
   r.hand(KEY_LEFT);
-  r.set(22.0f);
+  r.set(Mode::HEAT, 22.0f);
   CHECK(r.run_until(10, [&r] { return r.board.setpoint == 28.0f && !r.board.esp[KEY_DOWN]; }));
   r.hand(KEY_UP);
   r.run(40);
   CHECK(r.board.setpoint >= 28.0f && r.flash.setpoint == r.board.setpoint && r.logged("changed on the panel"));
 
-  r.set(22.0f);
+  r.set(Mode::HEAT, 22.0f);
   CHECK(r.run_until(10, [&r] { return r.board.setpoint == 27.0f && !r.board.esp[KEY_DOWN]; }));
   r.hand(KEY_MANUAL);
   r.run(40);
@@ -1063,7 +1072,7 @@ TEST(start_off_cut, "Off by hand while the ESP starts, and then a power cut") {
   Rig r;
   r.run(20);
   r.crash_on_relay(1);
-  r.set(30.0f);
+  r.set(Mode::HEAT, 30.0f);
   CHECK(r.run_until(10, [&r] { return r.crashes == 1 && r.c && r.c->is_on(); }));
   r.hand(KEY_POWER);
   r.run(1.5);
@@ -1077,7 +1086,7 @@ TEST(early_hand, "Off by hand just after the ESP turns it on") {
     for (int j = 0; j < 40; j++) {
       Rig r;
       r.run(20 + i * 0.0125);
-      r.set(24.0f);
+      r.set(Mode::HEAT, 24.0f);
       CHECK(r.run_until(5, [&r] { return r.board.on && !r.board.esp[KEY_POWER]; }));
       r.run(0.0125 * (j + 1));
       r.hand(KEY_POWER);
@@ -1093,7 +1102,7 @@ TEST(restart_twice, "Turned on by hand after a power cut, and the relay restarts
   r.restore = false;
   r.start(true);
   r.run(20);
-  r.set(30.0f);
+  r.set(Mode::HEAT, 30.0f);
   r.run(2);
   CHECK(r.c->goal_active());
   r.power_cut(2);
@@ -1123,7 +1132,7 @@ TEST(light_after_cut, "Turned on by hand after a power cut, and the light turned
 TEST(first_batch, "A hand in the first frames read after a power cut, all at once") {
   Rig r;
   r.run(20);
-  r.set(24.0f);
+  r.set(Mode::HEAT, 24.0f);
   r.run(20);
   r.power_cut(2);
   for (int i = 0; i < 16; i++) {
@@ -1144,7 +1153,7 @@ TEST(goal_not_saved, "The goal cannot be written: turning on waits a little, tur
   r.run(20);
   r.crash_on_relay(1);
   r.flash_fails = true;
-  r.set(16.0f);
+  r.set(Mode::HEAT, 16.0f);
   r.run(1.5);
   CHECK(!r.board.on);
   r.flash_fails = false;
@@ -1155,7 +1164,7 @@ TEST(goal_not_saved, "The goal cannot be written: turning on waits a little, tur
   r.set(Mode::OFF);
   r.run(0.5);
   CHECK(!r.board.on);
-  r.set(23.0f);  // and it does not wait forever
+  r.set(Mode::HEAT, 23.0f);  // and it does not wait forever
   r.run(20);
   CHECK(r.board.on && r.board.setpoint == 23.0f);
 }
@@ -1171,7 +1180,7 @@ static void mess(Rig &r, std::mt19937 &rnd) {
         if (r.c) r.set(MODES[pick(3)]);
         break;
       case 2:
-        if (r.c) r.set(5.0f + pick(55) * 0.5f);
+        if (r.c) r.set_only(5.0f + pick(55) * 0.5f);
         break;
       case 3:
         if (r.c) r.set(MODES[pick(3)], 5.0f + pick(55) * 0.5f);
@@ -1264,7 +1273,7 @@ TEST(hand_after_step, "The setpoint moved on by hand after the last step of the 
     Rig r;
     r.board.on = true;
     r.run(20);
-    r.set(22.5f);
+    r.set(Mode::HEAT, 22.5f);
     CHECK(r.run_until(3, [&r] { return r.board.setpoint == 22.5f && !r.board.esp[KEY_UP]; }));
     r.run(after);
     r.hand(KEY_UP);
@@ -1279,7 +1288,7 @@ TEST(hand_mode, "Back to program by hand right after the ESP goes to manual, and
   r.board.on = true;
   r.board.manual = false;
   r.run(20);
-  r.set(28.0f);
+  r.set(Mode::HEAT, 28.0f);
   CHECK(r.run_until(2, [&r] { return r.board.manual && !r.board.esp[KEY_MANUAL]; }));
   r.run(0.15);
   r.hand(KEY_MANUAL);
@@ -1287,7 +1296,7 @@ TEST(hand_mode, "Back to program by hand right after the ESP goes to manual, and
   r.run(30);
   CHECK(!r.board.manual && r.flash.mode == Mode::AUTO);
 
-  r.set(20.0f);
+  r.set(Mode::HEAT, 20.0f);
   r.run(20);
   r.set(Mode::AUTO);
   CHECK(r.run_until(5, [&r] { return !r.board.manual && !r.board.menu && !r.board.esp[KEY_PROG]; }));
@@ -1302,7 +1311,7 @@ TEST(hand_menu, "The menu opened by hand during a goal: it is left open") {
   Rig r;
   r.board.on = true;
   r.run(20);
-  r.set(28.0f);
+  r.set(Mode::HEAT, 28.0f);
   r.run(1.2);
   r.hand(KEY_PROG, 2.2);
   CHECK(r.board.menu);
@@ -1314,7 +1323,7 @@ TEST(hand_light, "The light turned off and on by hand during a goal: it stays on
   Rig r;
   r.board.on = true;
   r.run(20);
-  r.set(28.0f);
+  r.set(Mode::HEAT, 28.0f);
   r.run(1.15);
   r.hand(KEY_LEFT);
   CHECK(!r.board.light);
@@ -1330,7 +1339,7 @@ TEST(slow_light, "The board takes a while to light the display after turning on:
     r.board.blank_on = blank;
     r.run(20);
     r.c->set_light(false, r.now());
-    r.set(24.0f);
+    r.set(Mode::HEAT, 24.0f);
     r.run(30);
     CHECK(r.board.on && r.board.setpoint == 24.0f && !r.board.light && !r.flash.light);
   }
@@ -1340,7 +1349,7 @@ TEST(boot_leds, "LEDs lit as mains comes back, with an order waiting for it") {
   Rig r;
   r.board.power_cut();
   r.run(5);
-  r.set(23.0f);
+  r.set(Mode::HEAT, 23.0f);
   r.board.mains = true;
   Frame boot;
   boot.status = ST_MANUAL;
@@ -1359,7 +1368,7 @@ TEST(replaced_order, "Another order right after heat, and the relay restarts the
       Rig r;
       r.run(20);
       r.crash_on_relay(1);
-      r.set(28.0f);
+      r.set(Mode::HEAT, 28.0f);
       for (int i = 0; i < frames && r.c; i++)
         r.frame();
       if (!r.c)
@@ -1376,7 +1385,7 @@ TEST(first_start_dark, "I/O by hand as the ESP is about to restore, with Pr:Hd i
     for (double before = 2.5; before < 3.1; before += 0.05) {
       Rig r;
       r.run(20);
-      r.set(24.0f);
+      r.set(Mode::HEAT, 24.0f);
       r.run(20);
       r.power_cut(cut);
       r.run(before);
@@ -1412,7 +1421,7 @@ TEST(gap_dark, "An order after a hand that nobody read, with Pr:Hd in its dark p
 TEST(early_light, "The light turned off by hand just after the ESP turns the radiator on") {
   Rig r;
   r.run(20);
-  r.set(25.0f);
+  r.set(Mode::HEAT, 25.0f);
   CHECK(r.run_until(2, [&r] { return r.board.on && !r.board.esp[KEY_POWER]; }));
   r.run(0.3);
   r.hand(KEY_LEFT);
@@ -1453,7 +1462,7 @@ TEST(quick_cut, "Turned on by hand, off again and unplugged straight away") {
 TEST(setpoint_cut, "Turned on and the setpoint lowered by hand, and a power cut soon after") {
   Rig r;
   r.run(20);
-  r.set(22.0f);
+  r.set(Mode::HEAT, 22.0f);
   r.run(20);
   r.set(Mode::OFF);
   r.run(30);
@@ -1471,7 +1480,7 @@ TEST(setpoint_cut, "Turned on and the setpoint lowered by hand, and a power cut 
 TEST(light_twice, "The light turned off and back on by hand just after the ESP turns the radiator on") {
   Rig r;
   r.run(20);
-  r.set(25.0f);
+  r.set(Mode::HEAT, 25.0f);
   CHECK(r.run_until(2, [&r] { return r.board.on && !r.board.esp[KEY_POWER]; }));
   r.run(0.1);
   r.hand(KEY_LEFT);
@@ -1487,7 +1496,7 @@ TEST(read_and_off, "The light turned on by hand to read it, then turned off and 
   for (const double t : {1.0, 3.0, 4.6, 5.5}) {
     Rig r;
     r.run(20);
-    r.set(22.0f);
+    r.set(Mode::HEAT, 22.0f);
     r.run(20);
     r.c->set_light(false, r.now());
     r.run(10);
@@ -1510,7 +1519,7 @@ TEST(off_and_cut, "Turned off at any moment of any order, and unplugged half a s
     std::function<void(Rig &)> before, order;
   };
   const auto at_19 = [](Rig &r) {
-    r.set(19.0f);
+    r.set(Mode::HEAT, 19.0f);
     r.run(20);
   };
   const auto off = [at_19](Rig &r) {
@@ -1523,7 +1532,7 @@ TEST(off_and_cut, "Turned off at any moment of any order, and unplugged half a s
     r.c->set_light(false, r.now());
     r.run(20);
   };
-  const auto to_25 = [](Rig &r) { r.set(25.0f); };
+  const auto to_25 = [](Rig &r) { r.set(Mode::HEAT, 25.0f); };
   const auto to_program = [](Rig &r) { r.set(Mode::AUTO); };
   const Case cases[] = {
       {"off, 25 C", off, to_25},
@@ -1569,7 +1578,7 @@ TEST(off_and_cut, "Turned off at any moment of any order, and unplugged half a s
 // Off at 19 °C, and a power cut: the board is off and at its factory setpoint, 22 °C.
 static void cut_while_off(Rig &r) {
   r.run(20);
-  r.set(19.0f);
+  r.set(Mode::HEAT, 19.0f);
   r.run(20);
   r.set(Mode::OFF);
   r.run(20);
@@ -1614,7 +1623,7 @@ TEST(factory_setpoint, "Turned on by hand after a power cut while it was off: th
 TEST(factory_board_only, "The same if only the board loses its mains") {
   Rig r;
   r.run(20);
-  r.set(19.0f);
+  r.set(Mode::HEAT, 19.0f);
   r.run(20);
   r.set(Mode::OFF);
   r.run(20);
@@ -1631,7 +1640,7 @@ TEST(factory_board_only, "The same if only the board loses its mains") {
 TEST(factory_early, "Turned on by hand before the ESP has decided what to restore") {
   Rig r;
   r.run(20);
-  r.set(19.0f);
+  r.set(Mode::HEAT, 19.0f);
   r.run(20);
   r.power_cut(5);
   r.run(0.4);
@@ -1807,7 +1816,7 @@ TEST(factory_orders, "Orders after a power cut, and then manual by hand or from 
 
   Rig o;  // off with a setpoint, as mains comes back
   o.run(20);
-  o.set(19.0f);
+  o.set(Mode::HEAT, 19.0f);
   o.run(20);
   o.power_cut(5);
   o.run(0.5);
@@ -1855,6 +1864,71 @@ TEST(factory_give_up, "The last setpoint cannot be put back: given up, not tried
   CHECK(r.board.on && r.board.setpoint == 19.0f);
 }
 
+TEST(only_setpoint, "The setpoint alone, with the radiator off: it stays off, and that is the one used later") {
+  for (const bool restore : {true, false}) {
+    for (const int then : {0, 1, 2, 3, 4}) {
+      Rig r(false);
+      r.restore = restore;
+      r.start(true);
+      r.run(20);
+      r.set(Mode::HEAT, 20.0f);
+      r.run(20);
+      r.set(Mode::OFF);
+      if (then != 4)  // 4: while it is being turned off
+        r.run(20);
+      const int presses = r.presses;
+      r.set_only(18.0f);
+      CHECK(r.c->mode() == Mode::OFF && r.c->target() == 18.0f);
+      r.run(60);
+      CHECK(!r.board.on && (then == 4 || r.presses == presses) && r.c->target() == 18.0f && r.flash.setpoint == 18.0f);
+      if (then == 1)
+        r.crash(), r.run(30);
+      if (then == 2)
+        r.power_cut(5), r.run(40);
+      CHECK(!r.board.on && r.c->target() == 18.0f);
+      if (then == 3)
+        r.set(Mode::HEAT);
+      else
+        on_by_hand(r);
+      r.run(60);
+      CHECK(r.board.on && r.board.manual);
+      // Without restore, after a power cut the board is left as it is.
+      CHECK(r.board.setpoint == (then == 2 && !restore ? 22.0f : 18.0f) && r.c->target() == r.board.setpoint);
+      CHECK(!r.flash.setpoint_lost && !r.c->goal_active());
+    }
+  }
+}
+
+TEST(only_setpoint_on, "The setpoint alone, with the radiator on or being turned on: it is obeyed at once") {
+  for (const bool program : {false, true}) {
+    for (const double wait : {0.05, 1.0, 30.0}) {
+      Rig r;
+      r.run(20);
+      r.set(program ? Mode::AUTO : Mode::HEAT);
+      r.run(wait);
+      r.set_only(18.0f);
+      CHECK(r.c->mode() == Mode::HEAT && r.c->target() == 18.0f);
+      r.run(30);
+      CHECK(r.board.on && r.board.manual && r.board.setpoint == 18.0f && !r.flash.setpoint_lost);
+    }
+  }
+  // As mains comes back, on its way to the last mode.
+  for (const Mode before : {Mode::HEAT, Mode::AUTO, Mode::OFF}) {
+    const bool on = before != Mode::OFF;
+    Rig r;
+    r.run(20);
+    r.set(Mode::HEAT, 20.0f);
+    r.run(20);
+    r.set(before);
+    r.run(20);
+    r.power_cut(5);
+    r.run(1);
+    r.set_only(18.0f);
+    r.run(60);
+    CHECK(r.board.on == on && r.c->target() == 18.0f && (!on || (r.board.manual && r.board.setpoint == 18.0f)));
+  }
+}
+
 // As seen once on a radiator: given up after 0.9 s and one press, with the setpoint not set.
 TEST(clock_jump, "The clock jumps, or is misread once, at any moment of an order: it is obeyed") {
   for (const Ms off : {90000, 268435, 100000000}) {
@@ -1863,7 +1937,7 @@ TEST(clock_jump, "The clock jumps, or is misread once, at any moment of an order
         Rig r;
         r.board.room = 17.5f;
         r.run(200);
-        r.set(20.0f);
+        r.set(Mode::HEAT, 20.0f);
         for (int i = 0; i < frames; i++)
           r.frame();
         if (kind == 0)
@@ -1884,7 +1958,7 @@ TEST(clock_jump, "The clock jumps, or is misread once, at any moment of an order
     Rig r;
     r.run(200);
     r.press_glitch = 100000000;
-    r.set(20.0f);
+    r.set(Mode::HEAT, 20.0f);
     r.run(40);
     CHECK(r.board.on && r.board.setpoint == 20.0f && !r.c->goal_active());
   }
@@ -1893,7 +1967,8 @@ TEST(clock_jump, "The clock jumps, or is misread once, at any moment of an order
     Rig r;
     r.run(200);
     const float sp = 20.0f;
-    r.c->set(nullptr, &sp, r.now() + off);
+    const Mode m = Mode::HEAT;
+    r.c->set(&m, &sp, r.now() + off);
     r.run(30);
     CHECK(r.board.on && r.board.setpoint == 20.0f && !r.c->goal_active() && r.logged("The clock went from"));
   }
@@ -1903,14 +1978,14 @@ TEST(give_up_time, "Given up after 90 s, not before, and no clock warnings on th
   Rig r;
   r.run(20);
   r.blind = true;  // no key is pressed without seeing the panel
-  r.set(20.0f);
+  r.set(Mode::HEAT, 20.0f);
   r.run(89);
   CHECK(r.c->goal_active());
   r.run(3);
   CHECK(!r.c->goal_active() && r.logged("Could not reach the goal") && !r.logged("The clock went from"));
 
   // A wrong time on the way does not make it wait for longer.
-  r.set(21.0f);
+  r.set(Mode::HEAT, 21.0f);
   r.run(10);
   r.glitch = -100000000;
   r.run(83);
@@ -1928,7 +2003,7 @@ TEST(only_hands, "Hands, power cuts and restarts, without orders: always as the 
     r.board.room = 15 + pick(16) * 0.5f;
     r.run(20);
     float chosen = 15.0f + pick(20) * 0.5f;
-    r.set(chosen);
+    r.set(Mode::HEAT, chosen);
     r.run(30);
     for (int i = 0; i < 14 && failures == before; i++) {
       const bool busy = !r.c || r.c->goal_active();

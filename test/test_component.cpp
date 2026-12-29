@@ -158,7 +158,8 @@ struct Esp {
     run(0.05);
   }
   void set(climate::ClimateMode mode) { c->call({mode, {}}); }
-  void set(float target) { c->call({{}, target}); }
+  void set(climate::ClimateMode mode, float target) { c->call({mode, target}); }
+  void set_only(float target) { c->call({{}, target}); }
 };
 
 struct Test {
@@ -178,7 +179,7 @@ TEST(whole, "From Home Assistant to the panel and back") {
   Esp e;
   e.run(20);
   CHECK(e.panel.state == "off" && e.c->mode == climate::CLIMATE_MODE_OFF && e.temperature.published.empty());
-  e.set(21.0f);
+  e.set(climate::CLIMATE_MODE_HEAT, 21.0f);
   CHECK(e.c->mode == climate::CLIMATE_MODE_HEAT && e.c->target_temperature == 21.0f);
   e.run(20);
   CHECK(e.board.on && e.board.setpoint == 21.0f && e.panel.state == "manual" && e.display.state == "18.0°.");
@@ -198,7 +199,7 @@ TEST(restart, "What is restored depends on why the ESP starts") {
     const bool power = reason == ESP_RST_POWERON || reason == ESP_RST_BROWNOUT;
     Esp e;
     e.run(20);
-    e.set(21.0f);
+    e.set(climate::CLIMATE_MODE_HEAT, 21.0f);
     e.run(20);
     e.board.power_cut();
     e.board.mains = true;
@@ -212,11 +213,11 @@ TEST(goal_off_cut, "Off by hand after the last step towards 25 C, then unplugged
   for (const double delay : {0.5, 0.8, 1.2}) {
     Esp e;
     e.run(20);
-    e.set(19.0f);
+    e.set(climate::CLIMATE_MODE_HEAT, 19.0f);
     e.run(20);
     e.set(climate::CLIMATE_MODE_OFF);
     e.run(40);
-    e.set(25.0f);
+    e.set(climate::CLIMATE_MODE_HEAT, 25.0f);
     e.run(10.95);  // the last up key has been released, still in the gap before checking
     CHECK(e.board.on && e.board.setpoint == 25.0f && !e.board.esp[KEY_UP]);
     e.hand(KEY_POWER);
@@ -232,7 +233,7 @@ TEST(goal_off_cut, "Off by hand after the last step towards 25 C, then unplugged
 TEST(old_flash, "The flash as v0.2.6 left it, without the goal") {
   Esp e;
   e.run(20);
-  e.set(21.0f);
+  e.set(climate::CLIMATE_MODE_HEAT, 21.0f);
   e.run(20);
   CHECK(sim.nvs.size() == 4 && sim.nvs.erase(0x48415653) == 1 && sim.nvs.erase(0x48415647) == 1);
   e.board.power_cut();
@@ -246,7 +247,7 @@ TEST(factory_setpoint, "Turned on by hand after a power cut while off, with the 
   for (const bool old : {false, true}) {  // the flash as v0.3.0 left it: put back too, as the cut comes later
     Esp e;
     e.run(20);
-    e.set(19.0f);
+    e.set(climate::CLIMATE_MODE_HEAT, 19.0f);
     e.run(20);
     e.set(climate::CLIMATE_MODE_OFF);
     e.run(20);
@@ -275,7 +276,7 @@ TEST(factory_setpoint, "Turned on by hand after a power cut while off, with the 
 TEST(old_goal, "Back to v0.2.6 with a goal pending, turned off, and forward again: it stays off") {
   Esp e;
   e.run(20);
-  e.set(25.0f);
+  e.set(climate::CLIMATE_MODE_HEAT, 25.0f);
   e.run(1);
   CHECK(sim.nvs.at(0x48415647)[0] == 1);
   sim.nvs.at(0x48415645)[0] = climate::CLIMATE_MODE_OFF;  // v0.2.6 does not know about the goal
@@ -289,7 +290,7 @@ TEST(old_goal, "Back to v0.2.6 with a goal pending, turned off, and forward agai
 TEST(flash_fails, "A failed write to the flash is tried again") {
   Esp e;
   e.run(20);
-  e.set(22.0f);
+  e.set(climate::CLIMATE_MODE_HEAT, 22.0f);
   e.run(1);
   sim.nvs_fails = true;
   e.run(20);
@@ -303,7 +304,7 @@ TEST(blocked_key, "The main loop is held up with a key down: the key is released
   Esp e;
   e.board.on = true;
   e.run(20);
-  e.set(25.0f);
+  e.set(climate::CLIMATE_MODE_HEAT, 25.0f);
   CHECK(e.run_until(20, [&e] { return e.board.esp[KEY_UP] && e.board.setpoint == 23.0f; }));
   e.blocked = true;
   e.run(5);
@@ -379,7 +380,7 @@ TEST(blocked_start, "An order after a hand, and both before the loop sees that m
     e.blocked = true;
     e.run(before);
     e.hand(KEY_POWER);
-    e.set(23.0f);
+    e.set(climate::CLIMATE_MODE_HEAT, 23.0f);
     e.blocked = false;
     e.run(30);
     CHECK(e.board.on && e.board.manual && e.board.setpoint == 23.0f);
@@ -403,7 +404,7 @@ TEST(cut_blocked, "A whole power cut of the board with the loop held up") {
 TEST(no_scan_crash, "After a crash D1 takes long to come, and someone turns it off meanwhile") {
   Esp e;
   e.run(20);
-  e.set(25.0f);
+  e.set(climate::CLIMATE_MODE_HEAT, 25.0f);
   CHECK(e.run_until(2, [&e] { return e.board.relay; }));
   e.start(ESP_RST_TASK_WDT);
   sim.d1_enabled = false;
@@ -422,7 +423,7 @@ TEST(noisy_cut, "Noise on D1 during a power cut, with an order waiting for mains
   e.run(20);
   e.board.power_cut();
   e.run(1);
-  e.set(20.0f);
+  e.set(climate::CLIMATE_MODE_HEAT, 20.0f);
   e.edge();
   e.run(1);
   e.board.mains = true;
@@ -542,7 +543,7 @@ TEST(last_word, "After the loop held up, noise, power cuts and restarts, the las
           e.set(MODES[pick(3)]);
           break;
         case 2:
-          e.set(5.0f + pick(55) * 0.5f);
+          e.set_only(5.0f + pick(55) * 0.5f);
           break;
         case 3:
           e.hand((Key) pick(KEY_COUNT));
@@ -576,7 +577,7 @@ TEST(last_word, "After the loop held up, noise, power cuts and restarts, the las
     const climate::ClimateMode m = MODES[pick(3)];
     const float sp = 15.0f + pick(20) * 0.5f;
     if (m == climate::CLIMATE_MODE_HEAT)
-      e.set(sp);
+      e.set(climate::CLIMATE_MODE_HEAT, sp);
     else
       e.set(m);
     if (m == climate::CLIMATE_MODE_OFF && !e.board.on && std::count(e.board.esp, e.board.esp + KEY_COUNT, true) == 0)
@@ -617,7 +618,7 @@ TEST(d1_lost, "D1 lost for a while: what happens to the radiator meanwhile is no
       Esp e;
       e.run(20);
       e.light.turn(light);
-      e.set(21.0f);
+      e.set(climate::CLIMATE_MODE_HEAT, 21.0f);
       e.run(20);
       CHECK(e.board.on && e.board.light == light);
       sim.d1_enabled = false;
@@ -647,7 +648,7 @@ TEST(d1_lost, "D1 lost for a while: what happens to the radiator meanwhile is no
   for (double before = 0; before < 4; before += 0.3) {
     Esp e;
     e.run(20);
-    e.set(24.0f);
+    e.set(climate::CLIMATE_MODE_HEAT, 24.0f);
     e.run(before);
     sim.d1_enabled = false;
     e.run(1);
@@ -681,7 +682,7 @@ TEST(lost_hand, "A hand while no frame is read, and then an order: the order is 
   Esp e;
   e.board.on = true;
   e.run(20);
-  e.set(21.0f);
+  e.set(climate::CLIMATE_MODE_HEAT, 21.0f);
   CHECK(e.run_until(3, [&e] { return e.board.setpoint == 21.0f && !e.board.esp[KEY_DOWN]; }));
   e.run(0.15);
   for (int i = 0; i < 30; i++)
@@ -690,7 +691,7 @@ TEST(lost_hand, "A hand while no frame is read, and then an order: the order is 
   e.blocked = true;
   e.hand(KEY_DOWN);
   CHECK(e.board.setpoint == 20.5f);
-  e.set(23.5f);
+  e.set(climate::CLIMATE_MODE_HEAT, 23.5f);
   e.blocked = false;
   e.run(20);
   CHECK(e.board.setpoint == 23.5f);
@@ -703,7 +704,7 @@ TEST(board_cut, "The board loses its mains and the ESP does not: the radiator is
       e.dead_port = light ? 0 : 0xFF0;  // some may stay high for a while, but still
       e.run(20);
       e.light.turn(light);
-      e.set(21.0f);
+      e.set(climate::CLIMATE_MODE_HEAT, 21.0f);
       e.run(20);
       e.board.power_cut();
       e.run(cut);
@@ -737,7 +738,7 @@ TEST(lost_frames, "Turned off by hand while the queue is full, and off from Home
 TEST(start_hand_off, "An order before the first frame, and then off by hand while the ESP starts") {
   Esp e;
   e.board.on = true;
-  e.set(26.0f);
+  e.set(climate::CLIMATE_MODE_HEAT, 26.0f);
   e.run(1.5);
   CHECK(e.board.on && e.panel.state == "manual");
   e.hand(KEY_POWER);
@@ -750,7 +751,7 @@ TEST(start_hand_cycle, "An order without mains, and then on and off by hand as s
   e.run(20);
   e.board.power_cut();
   e.run(1.5);  // Pr:Hd starts in its dark phase
-  e.set(26.0f);
+  e.set(climate::CLIMATE_MODE_HEAT, 26.0f);
   e.board.mains = true;
   e.hand(KEY_POWER);
   CHECK(e.board.first);
@@ -767,7 +768,7 @@ TEST(d1_lost_order, "D1 lost just after an order, and off by hand meanwhile") {
   e.board.on = true;
   e.run(20);
   e.c->set_restore_after_power_loss(false);
-  e.set(26.0f);  // the panel is already on, but no frame after this order will show it
+  e.set(climate::CLIMATE_MODE_HEAT, 26.0f);  // the panel is already on, but no frame after this order will show it
   sim.d1_enabled = false;
   e.run(1);
   e.hand(KEY_POWER);
@@ -801,7 +802,7 @@ TEST(same_ms, "An order as soon as there is no mains, with the restore disabled"
   e.run(20);
   e.board.power_cut();
   CHECK(e.run_until(1, [&e] { return e.panel.state == "no mains"; }));
-  e.set(23.0f);  // after the tick that detected the cut, in the same millisecond
+  e.set(climate::CLIMATE_MODE_HEAT, 23.0f);  // after the tick that detected the cut, in the same millisecond
   e.run(2);
   e.board.mains = true;
   e.run(30);

@@ -438,6 +438,8 @@ const char *Controller::panel_name() const {
 float Controller::target() const {
   if (this->goal_active_ && !std::isnan(this->goal_setpoint_))
     return this->goal_setpoint_;
+  if (this->mode() == Mode::OFF)
+    return this->saved_.setpoint;  // the one for when it is turned on
   if (this->mode() != Mode::HEAT)
     return NAN;
   // Until the panel shows the setpoint (after the ESP restarts), the saved one: without a
@@ -448,16 +450,36 @@ float Controller::target() const {
 // ---------------------------------------------------------------------------------------------
 // Writing: goal and key presses
 // ---------------------------------------------------------------------------------------------
+// Whether, without a new order for the mode, the radiator is off and stays off. While the panel is
+// not known, or the board is about to get its last mode back, it is the saved mode that counts.
+bool Controller::stays_off_() const {
+  if (this->goal_active_)
+    return this->goal_mode_ == Mode::OFF;
+  if (this->no_power_ || this->power_lost_)
+    return this->saved_.mode == Mode::OFF || !this->restore_after_power_loss_;
+  return (this->panel_ == Panel::UNKNOWN ? this->saved_.mode : this->observed_mode_()) == Mode::OFF;
+}
+
 void Controller::set(const Mode *mode, const float *setpoint, Ms now) {
   this->since_last_tick_(now);  // logs a jump of the clock
   Mode m = mode != nullptr ? *mode : this->mode();
   float sp;
   if (setpoint != nullptr) {
     sp = std::fmax(MIN_SETPOINT, std::fmin(MAX_SETPOINT, std::round(*setpoint * 2.0f) / 2.0f));
-    // The setpoint can only be set in manual: changing it from another mode switches to manual.
+    if (mode == nullptr && this->stays_off_()) {
+      this->log_(LogLevel::INFO, "Setpoint %.1f kept for when the radiator is turned on", sp);
+      this->saved_.setpoint = sp;
+      this->saved_.setpoint_lost = true;
+      this->store_(now, SAVE_GOAL_DELAY_MS);
+      this->host_->changed();
+      return;
+    }
+    // The setpoint can only be set in manual: changing it from program mode switches to manual.
     // If the call also asks for another mode, it is kept for the next time in manual.
     if (mode == nullptr)
       m = Mode::HEAT;
+    else if (m != Mode::HEAT)
+      this->saved_.setpoint_lost = true;
   } else {
     // The one in use, unless another one has been asked for: it is still on its way, or waiting
     // for the next time in manual.
@@ -507,7 +529,8 @@ void Controller::finish_goal_(const char *why, Ms now, uint8_t tries) {
 
 // The board comes back from a power cut with the factory setpoint. The restore puts back the last
 // one, but if the radiator was off there is nothing to restore: it is put back once someone turns
-// it on in manual (step_light_()). Saved, because turning it on is when the ESP may restart.
+// it on in manual (step_light_()), like one asked for while it was off (set()). Saved, because
+// turning it on is when the ESP may restart.
 void Controller::lose_setpoint_(Ms now) {
   if (!this->restore_after_power_loss_ || this->saved_.setpoint_lost || std::isnan(this->saved_.setpoint))
     return;
@@ -813,11 +836,12 @@ bool Controller::step_light_(Ms now) {
     return true;
   }
 
-  // Turned on by hand after a power cut, in manual, and they have not touched the setpoint: put
-  // back the last one. A goal like any other, but it does not turn the radiator on: it is on now, so
-  // if the next frames show it off, someone has turned it off.
+  // Turned on by hand, in manual, with a setpoint that is not the one that counts (after a power
+  // cut, or because another one was asked for while it was off), and they have not touched it: put
+  // that one. A goal like any other, but it does not turn the radiator on: it is on now, so if the
+  // next frames show it off, someone has turned it off.
   if (this->saved_.setpoint_lost && this->observed_mode_() == Mode::HEAT && !this->given_up_()) {
-    this->log_(LogLevel::INFO, "Factory setpoint after a power cut: putting back %.1f", this->saved_.setpoint);
+    this->log_(LogLevel::INFO, "The board has another setpoint: putting back %.1f", this->saved_.setpoint);
     this->start_goal_(Mode::HEAT, this->saved_.setpoint, now);
     this->goal_seen_on_ = true;
     return true;
